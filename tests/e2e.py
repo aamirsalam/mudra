@@ -14,8 +14,16 @@ with open(os.path.join(SITE, 'config.js'), 'w') as f:
     f.write("window.MUDRA_ENV={name:'test',firebase:{apiKey:'fake',authDomain:'fake',projectId:'fake',appId:'fake'}};")
 FAKE = {n: open(os.path.join(ROOT, 'tests', 'fake', n)).read() for n in os.listdir(os.path.join(ROOT, 'tests', 'fake'))}
 
+_HDR = {h['key']: h['value'] for r in json.load(open(os.path.join(ROOT, 'firebase.json')))['hosting']['headers']
+        if r['source'] == '/' for h in r['headers']}
+
 class Quiet(SimpleHTTPRequestHandler):
     def log_message(self, *a): pass
+    def end_headers(self):
+        # same Content-Security-Policy as production, so a blocked script fails the tests
+        if self.path.split('?')[0] in ('/', '/index.html') and 'Content-Security-Policy' in _HDR:
+            self.send_header('Content-Security-Policy', _HDR['Content-Security-Policy'])
+        super().end_headers()
 srv = ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(Quiet, directory=SITE))
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 URL = f'http://127.0.0.1:{srv.server_address[1]}/'
@@ -41,6 +49,7 @@ async def new_page(b, sw=False, mobile=False, **kw):
     pg.on('dialog', on_dialog)
     pg.errors = []
     pg.on('pageerror', lambda e: pg.errors.append(str(e)))
+    pg.on('console', lambda m: pg.errors.append(m.text) if m.type == 'error' and 'Content Security Policy' in m.text else None)
     return ctx, pg
 
 async def signed_in_with_sample(pg):
@@ -153,6 +162,10 @@ async def features(b):
     await pg.click('text=Money received in'); await pg.wait_for_timeout(150)
     check('income card shown', await pg.locator('text=Money received').count() >= 1 and await pg.locator('text=Financial year').count() == 1)
     check('income: 12 month bars', await pg.locator('.barc').count() == 12)
+    # bar heights must match the amounts (the tallest bars were once all squashed to the same height)
+    bars = await pg.evaluate("[...document.querySelectorAll('.barc')].map(b=>[+b.title.split('₹')[1].replace(/,/g,''),b.querySelector('.ibar').getBoundingClientRect().height])")
+    top = max(bars)
+    check('income: bar heights match amounts', len({v for v, _ in bars if v}) > 1 and all(abs(h / top[1] - v / top[0]) < .03 for v, h in bars if v), bars)
     w = await pg.evaluate("document.querySelector('main .bar').getBoundingClientRect().width")
     check('layout: reports month bar not squashed', w > 300, f'width={w}')
     async with pg.expect_download() as dl: await pg.click('[data-act=csv-pay]')
@@ -288,10 +301,24 @@ async def makeup(b):
     check('no JS errors (make-up)', not pg.errors, pg.errors[:2])
     await ctx.close()
 
+async def restore_safety(b):
+    ctx, pg = await new_page(b)
+    await signed_in_with_sample(pg)
+    await pg.click('text=Settings'); await pg.wait_for_timeout(200)
+    bad = {'batches': [{'id': 'b1', 'name': 'B', 'days': [1], 'time': ''}],
+           'students': [{'id': '"><img src=x onerror=window.__pwned=1>', 'name': 'X', 'batchId': 'b1', 'fee': 1, 'joined': '2026-06-01', 'active': True}]}
+    await pg.set_input_files('#import-file', files=[{'name': 'bad.json', 'mimeType': 'application/json', 'buffer': json.dumps(bad).encode()}])
+    await pg.wait_for_timeout(400)
+    check('restore: file with a malicious id is refused', await pg.locator('text=not a valid backup').count() >= 1)
+    check('restore: no dialog asked, data untouched', not any('Restore backup' in d for d in pg.dialogs))
+    check('restore: nothing executed', not await pg.evaluate('!!window.__pwned'))
+    check('page runs under the production CSP without violations', not pg.errors, pg.errors[:2])
+    await ctx.close()
+
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch()
-        for suite in (core, features, resilience, tabbar, makeup, offline_sw):
+        for suite in (core, features, resilience, tabbar, makeup, offline_sw, restore_safety):
             try: await suite(b)
             except Exception as e: check(f'{suite.__name__} crashed', False, repr(e)[:300])
         await b.close()
