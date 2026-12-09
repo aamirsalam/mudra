@@ -30,13 +30,11 @@ jobs:
           python -m playwright install --with-deps chromium
       - name: Syntax check
         run: |
-          python - <<'PY'
-          import re,json
-          s=open('public/index.html').read()
-          open('/tmp/app.mjs','w').write(re.search(r'<script type="module">(.*?)</script>',s,re.S).group(1))
-          json.load(open('firebase.json')); json.load(open('public/manifest.json'))
-          PY
-          node --check /tmp/app.mjs && node --check public/sw.js
+          python -c "import json; json.load(open('firebase.json')); json.load(open('public/manifest.json'))"
+          for f in public/app.js public/backup.js; do cp "$f" "/tmp/$(basename "$f" .js).mjs"; node --check "/tmp/$(basename "$f" .js).mjs"; done
+          node --check public/boot.js && node --check public/sw.js
+      - name: Backup restore tests
+        run: node --test tests/backup.test.mjs
       - name: End-to-end tests
         run: python tests/e2e.py
 
