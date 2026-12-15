@@ -169,11 +169,26 @@ details.adv summary::-webkit-details-marker{display:none}
 #toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,140px);background:var(--ink);color:var(--bg);padding:12px 18px;border-radius:12px;transition:transform .25s;z-index:20;font-weight:600;max-width:calc(100vw - 32px)}
 #toast.show{transform:translate(-50%,0)}
 @media (max-width:640px){#toast{bottom:calc(98px + env(safe-area-inset-bottom))}}
+/* Start-up splash: shown from the first paint until body.splashing is removed (app.js, or boot.js if the app never starts) */
+.splash{display:none;position:fixed;inset:0;place-items:center;background:var(--bg);z-index:5}
+.splashing .splash{display:grid}
+.splashing header{display:none}
+.splash-logo{width:112px;height:112px;opacity:0;animation:splash-in .5s cubic-bezier(.23,1,.32,1) .15s forwards}
+.splash-by{position:absolute;left:0;right:0;bottom:max(28px,calc(env(safe-area-inset-bottom) + 16px));margin:0;display:flex;align-items:center;justify-content:center;gap:6px;font-size:12px;color:var(--muted);opacity:0;animation:splash-in .5s cubic-bezier(.23,1,.32,1) .3s forwards}
+.splash-by b{color:var(--ink);font-size:13px;font-weight:600;letter-spacing:.02em}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+body.unsplash header{animation:hdr-in .35s cubic-bezier(.23,1,.32,1)}
+@keyframes splash-in{from{opacity:0;transform:scale(.94)}to{opacity:1;transform:none}}
+@keyframes splash-fade{to{opacity:1}}
+@keyframes hdr-in{from{opacity:0}}
+@media (prefers-reduced-motion:reduce){.splash-logo,.splash-by{animation:splash-fade .3s linear .15s forwards}}
 </style>
 </head>
-<body>
+<body class="splashing">
+<div class="splash" role="status"><img class="splash-logo" src="icon-512.png" alt="" width="112" height="112"><span class="sr">Loading your data…</span>
+  <p class="splash-by"><span>Powered by</span><img src="durlin.svg" alt="" width="18" height="18"><b>Durlin</b></p></div>
 <header><img src="icon-192.png" alt=""><div><h1>Mudra<span id="envtag"></span></h1><small>Attendance &amp; Fees</small></div></header>
-<nav>
+<nav hidden>
   <button data-act="tab" data-id="today"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 2v3M17 2v3M3 9h18M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM8 15l2.5 2.5L16 12"/></svg><span>Today</span></button>
   <button data-act="tab" data-id="history"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 3"/></svg><span>History</span></button>
   <button data-act="tab" data-id="students"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 20v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 10a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM22 20v-2a4 4 0 0 0-3-3.9M16 2.1a4 4 0 0 1 0 7.8"/></svg><span>Students</span></button>

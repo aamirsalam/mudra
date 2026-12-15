@@ -85,7 +85,7 @@ It costs ₹0 to run (Firebase free Spark plan).
 public/                  ← everything that gets hosted
   index.html             the whole app (CSS + HTML + JS module)
   sw.js                  service worker (offline). __BUILD__ is replaced with the commit SHA on deploy
-  manifest.json, icon-*.png
+  manifest.json, icon-*.png, durlin.svg (mark on the start-up splash)
   config.js              GENERATED at deploy (copied from env/<target>.js) — git-ignored
 env/
   test.js                Firebase web config for TEST   (fill in once)

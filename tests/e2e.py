@@ -214,8 +214,8 @@ async def resilience(b):
     await pg.goto(URL)
     await pg.evaluate("localStorage.setItem('fakefs',JSON.stringify({'studios/mudra/students/x':{name:'X',batchId:'b',active:true}}));localStorage.setItem('fake-user',JSON.stringify({email:'a@b.c'}));localStorage.setItem('fake-offline','1');localStorage.setItem('fake-empty-cache','1')")
     await pg.reload(); await pg.wait_for_timeout(500)
-    check('offline + empty cache: no fake empty app', await pg.locator('text=Start by creating a batch').count() == 0 and await pg.locator('text=Loading your data').count() == 1)
-    await ctx.set_offline(True); await pg.wait_for_timeout(200)
+    check('offline + empty cache: no fake empty app', await pg.locator('text=Start by creating a batch').count() == 0 and await pg.locator('.splash').is_visible())
+    await ctx.set_offline(True); await pg.wait_for_timeout(1500)
     check("offline + empty cache: says you're offline", await pg.locator("text=You're offline").count() == 1)
     await ctx.close()
     # sync recovers after a listener error
@@ -342,10 +342,64 @@ async def rejoin(b):
         check(f'no JS errors (re-join {day})', not pg.errors, pg.errors[:2])
         await ctx.close()
 
+SPLASH = """(()=>{const v=q=>{const e=document.querySelector(q);return !!e&&getComputedStyle(e).display!=='none'&&e.getClientRects().length>0};
+  const i=document.querySelector('.splash-logo'),d=document.querySelector('.splash-by img'),r=i&&i.getBoundingClientRect();
+  return {splash:v('.splash'),header:v('header'),nav:v('nav'),card:v('.gate'),logo:!!i&&i.complete&&i.naturalWidth>0&&i.offsetWidth,
+    mid:!!r&&Math.abs(r.left+r.width/2-document.documentElement.clientWidth/2)<2&&Math.abs(r.top+r.height/2-innerHeight/2)<2,
+    mark:!!d&&d.complete&&d.naturalWidth>0&&d.offsetWidth,by:document.querySelector('.splash-by')?.innerText.replace(/\\s+/g,' ').trim(),
+    status:document.querySelector('.splash')?.getAttribute('role'),say:document.querySelector('.splash .sr')?.textContent,
+    bg:v('.splash')&&getComputedStyle(document.querySelector('.splash')).backgroundColor}})()"""
+
+async def splash(b):
+    # first paint: app.js has not arrived yet, so this is what the page itself shows
+    ctx, pg = await new_page(b, mobile=True)
+    bad = []; pg.on('response', lambda r: bad.append(r.url) if r.status >= 400 and 'favicon' not in r.url else None)
+    gate = asyncio.Event()
+    async def hold(route): await gate.wait(); await route.continue_()
+    await ctx.route('**/app.js', hold)
+    await pg.goto(URL, wait_until='commit'); await pg.wait_for_timeout(900)
+    x = await pg.evaluate(SPLASH)
+    check('splash: only the logo before the app loads', x['splash'] and not x['header'] and not x['nav'] and not x['card'], x)
+    check('splash: logo 112px, centred', x['logo'] == 112 and x['mid'], x)
+    check('splash: Powered by Durlin with its 18px mark', x['mark'] == 18 and x['by'] == 'Powered by Durlin', x)
+    check('splash: announced to screen readers', x['status'] == 'status' and x['say'] == 'Loading your data…', x)
+    bg = json.load(open(os.path.join(ROOT, 'public', 'manifest.json')))['background_color'].lstrip('#')
+    check('splash: same background as the installed app', x['bg'] == f"rgb({', '.join(str(int(bg[i:i+2], 16)) for i in (0, 2, 4))})", x['bg'])
+    gate.set(); await pg.wait_for_timeout(700)
+    x = await pg.evaluate(SPLASH)
+    check('splash: ends at the sign-in screen', not x['splash'] and x['header'] and x['card'] and not x['nav'], x)
+    check('splash: header fades in afterwards', await pg.evaluate("getComputedStyle(document.querySelector('header')).animationName") == 'hdr-in')
+    check('splash: no missing files, no errors', not bad and not pg.errors, (bad, pg.errors[:2]))
+    await ctx.close()
+    # the app never starts: the splash must give way to the reload message
+    ctx, pg = await new_page(b)
+    await ctx.route('**/app.js', lambda r: r.abort())
+    await pg.clock.install(); await pg.goto(URL); await pg.clock.run_for(10500)
+    x = await pg.evaluate(SPLASH)
+    check("splash: gives way to Couldn't start", not x['splash'] and x['card'] and x['header'] and not x['nav'], x)
+    await ctx.close()
+    # reduced motion: fade only
+    ctx, pg = await new_page(b, reduced_motion='reduce')
+    await ctx.route('**/app.js', lambda r: r.abort()); await pg.goto(URL)
+    a = await pg.evaluate("getComputedStyle(document.querySelector('.splash-logo')).animationName")
+    check('splash: reduced motion only fades', a == 'splash-fade', a)
+    await ctx.close()
+    # signed-in reload, then offline open: splash -> app, never another card in between
+    ctx, pg = await new_page(b, sw=True, mobile=True)
+    await signed_in_with_sample(pg)
+    await pg.evaluate('navigator.serviceWorker.ready'); await pg.wait_for_timeout(800)
+    await pg.add_init_script("window.__seen=[];new MutationObserver(()=>{if(document.querySelector('.gate'))__seen.push(document.querySelector('.gate').innerText)}).observe(document,{childList:true,subtree:true})")
+    for off in (False, True):
+        await ctx.set_offline(off); await pg.reload(); await pg.wait_for_timeout(900)
+        x = await pg.evaluate(SPLASH); seen = await pg.evaluate('__seen')
+        check(f"splash: {'offline open' if off else 'signed-in reload'} goes straight to the app", not x['splash'] and x['header'] and x['nav'] and not seen and await pg.locator('.tile').count() > 0, (x, seen))
+        if off: check('splash: logo and mark work offline', x['logo'] is not False and x['mark'] is not False, x)
+    await ctx.close()
+
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch()
-        for suite in (core, features, resilience, tabbar, makeup, rejoin, offline_sw, restore_safety):
+        for suite in (core, splash, features, resilience, tabbar, makeup, rejoin, offline_sw, restore_safety):
             try: await suite(b)
             except Exception as e: check(f'{suite.__name__} crashed', False, repr(e)[:300])
         await b.close()

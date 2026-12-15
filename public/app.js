@@ -37,6 +37,7 @@ const ui={date:today,batch:null,month:thisMonth,search:'',showArchived:false,las
      studios/mudra/payments/{id}      studios/mudra/attendance/{date|batchId} -> {date,batchId,present:[ids]}
    The app keeps one in-memory `state` (same shape as before). save() diffs it against what was last
    synced and writes only changed docs. Firestore's persistent cache gives offline use + queued writes. */
+let loadingSlow=false, slowT=0;   // loading for over 1.5 s
 let auth=null, db=null, user=null, phase='boot', legacy=null;   // phase: boot|noconfig|signedout|loading|denied|ready
 const BASE=['studios','mudra'];
 const COLS=['batches','students','payments','attendance'];
@@ -482,13 +483,20 @@ function gate(){
   if(phase==='noconfig')return card('Not configured','This copy of the app has no Firebase settings (config.js).');
   if(phase==='signedout')return card('Welcome to Mudra','','<button class="btn primary" data-act="signin">Sign in with Google</button>');
   if(phase==='denied')return card('No access',`<b>${esc(user&&user.email||'This account')}</b> isn't allowed to use this app. Sign in with the account that was given access.`,'<button class="btn primary" data-act="signout">Use a different account</button>');
-  if(phase==='loading'&&!navigator.onLine)return card("You're offline",'Connect once to load your data. After that it works offline.');
-  return card(phase==='loading'?'Loading your data…':'Starting…','');
+  if(phase==='loading'&&!navigator.onLine&&loadingSlow)return card("You're offline",'Connect once to load your data. After that it works offline.');
+  return '';   // starting or loading: the splash in index.html covers the page
+}
+// Splash on or off. Leaving it, the header fades in instead of popping.
+function setSplash(on){
+  const c=document.body.classList;
+  if(!on&&c.contains('splashing'))c.add('unsplash');
+  c.toggle('splashing',on);
 }
 function render(){
   const ready=phase==='ready';
   document.querySelector('nav').hidden=!ready;
-  if(!ready){document.getElementById('main').innerHTML=gate();return}
+  if(!ready){const g=gate();document.getElementById('main').innerHTML=g;setSplash(!g);return}
+  setSplash(false);
   const navTab=tab==='reports'?'settings':tab;
   document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.id===navTab));
   placePill(pillTab!==null&&pillTab!==navTab);pillTab=navTab;
@@ -746,7 +754,9 @@ window.addEventListener('offline',()=>{if(phase!=='ready')render();else if(tab==
   onAuthStateChanged(auth,u=>{
     stopSync();user=u;
     if(!u){phase='signedout';render();return}
-    phase='loading';render();subscribe();
+    phase='loading';loadingSlow=false;render();subscribe();
+    // give saved data time to open before saying "You're offline"
+    clearTimeout(slowT);slowT=setTimeout(()=>{loadingSlow=true;if(phase==='loading')render()},1500);
   });
   if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
   if(location.protocol.startsWith('http')&&'serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
