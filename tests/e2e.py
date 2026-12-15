@@ -315,10 +315,37 @@ async def restore_safety(b):
     check('page runs under the production CSP without violations', not pg.errors, pg.errors[:2])
     await ctx.close()
 
+async def rejoin(b):
+    # months away between "Mark as left" and "Re-join" must not be billed
+    for day, december_owed in (('2026-12-10', True), ('2026-12-20', False)):
+        ctx, pg = await new_page(b, mobile=True)
+        await pg.clock.install(time=f'{day}T10:00:00')
+        await signed_in_with_sample(pg)
+        bid = next(k.split('/')[-1] for k in await fs(pg) if '/batches/' in k)
+        stu = {'name': 'Rejoin Rhea', 'phone': '', 'batchId': bid, 'fee': 1000, 'joined': '2026-06-01', 'notes': '', 'active': False, 'left': '2026-08-20'}
+        await pg.evaluate("s=>window.__fakeRemote('studios/mudra/students/rj',s)", stu)
+        for m in ('2026-06', '2026-07'):   # August was really owed
+            await pg.evaluate("([m])=>window.__fakeRemote('studios/mudra/payments/rj'+m,{studentId:'rj',month:m,amount:1000,date:m+'-10',mode:'UPI'})", [m])
+        await pg.click('nav >> text=Students'); await pg.click('[data-act=toggle-arch]')
+        await pg.click("[data-act=open-student][data-id=rj]"); await pg.click('[data-act=student-edit]')
+        await pg.click('[data-act=student-archive]'); await pg.wait_for_timeout(200)
+        doc = (await fs(pg))['studios/mudra/students/rj']
+        check(f're-join {day}: time away is recorded', doc['active'] and 'left' not in doc and doc.get('breaks') == [{'from': '2026-08-20', 'to': day}], doc)
+        owed = await pg.evaluate("[...document.querySelectorAll('[data-act=pay]')].map(x=>x.dataset.m)")
+        want = ['2026-08'] + (['2026-12'] if december_owed else [])
+        check(f're-join {day}: only real dues are owed', owed == want, owed)
+        # leaving and re-joining on the same day is a mis-tap, not a break
+        for _ in range(2):
+            await pg.click('[data-act=student-edit]'); await pg.click('[data-act=student-archive]'); await pg.wait_for_timeout(150)
+        doc = (await fs(pg))['studios/mudra/students/rj']
+        check(f're-join {day}: same-day mis-tap adds no break', doc['active'] and len(doc.get('breaks', [])) == 1, doc)
+        check(f'no JS errors (re-join {day})', not pg.errors, pg.errors[:2])
+        await ctx.close()
+
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch()
-        for suite in (core, features, resilience, tabbar, makeup, offline_sw, restore_safety):
+        for suite in (core, features, resilience, tabbar, makeup, rejoin, offline_sw, restore_safety):
             try: await suite(b)
             except Exception as e: check(f'{suite.__name__} crashed', False, repr(e)[:300])
         await b.close()

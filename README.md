@@ -108,7 +108,7 @@ Protection comes from the auth + rules.
 access/allowlist                          { emails: ["someone@gmail.com", ...] }   ← console only
 studios/mudra                             { defaultFee, dueDay, waTemplate, receiptTemplate, lastBackup }
 studios/mudra/batches/{id}                { name, days:[0-6], time }               0 = Sunday
-studios/mudra/students/{id}               { name, phone, batchId, fee, joined, notes, active, left?, prevBatches?:[{batchId,until}] }
+studios/mudra/students/{id}               { name, phone, batchId, fee, joined, notes, active, left?, breaks?:[{from,to}], prevBatches?:[{batchId,until}] }
 studios/mudra/payments/{id}               { studentId, month:'YYYY-MM', amount, date, mode }
 studios/mudra/attendance/{date|batchId}   { date, batchId, present:[studentId,...] }  or  { off:true, reason }  (no-class day)
 ```
@@ -146,7 +146,8 @@ offers **Upload**. It does this once per device.
 ```
 dueDate(m)      = m-15  (dueDay configurable)
 firstMonth(s)   = joined <= dueDate(joinMonth) ? joinMonth : joinMonth + 1
-billable(s,m)   = fee > 0 && m >= firstMonth(s) && (active || m <= left month)
+billable(s,m)   = fee > 0 && m >= firstMonth(s) && !wasAway(s,m) && (active || m <= left month)
+wasAway(s,m)    = after the month she left, before firstMonth(re-join date)   // from `breaks`
 feeStatus(s,m)  = paid | free | notyet | na | overdue | upcoming
 ```
 
@@ -247,7 +248,7 @@ git checkout main && git merge dev && git push   # → deploys to PROD
 ## 7b. Recent additions (v3.1)
 
 - **WhatsApp receipt** after *Mark paid* (checkbox, remembered per device), plus a *receipt* link to resend. Template editable in Settings (`{name} {amount} {month} {date}`).
-- **Money received**: Settings → *Reports & income* shows money received in the month (by payment date, split by mode), the Indian financial-year total (Apr–Mar), a 12-month bar chart, and *All payments (CSV)*. The Fees tab links to it.
+- **Money received**: Settings → *Reports & income* shows money received in the month (by payment date, split by mode), the Indian financial-year total (Apr–Mar), a 12-month bar chart, and *All payments*. The Fees tab links to it.
 - **No class days**: on Today, *No class* → reason (Holiday / Teacher unavailable / …), optionally for every batch that day. Stored as `off:true` in the attendance collection; not counted as missed, shown in History and the student calendar.
 - **Make-up classes**: on Today, each tile has **⋯ → Attended another day**. The student counts as present for her own missed class, with the actual date (and an optional note) stored as `makeup: {studentId: {on, note}}` on that class. Shown as "Make-up · date" on the tile, in History, as **M** on her calendar, and in the register CSV.
 - **No phantom classes**: marking attendance on a day the batch doesn't meet asks first; untapping the last student on such a day removes the class. "Clear" is now **Remove class**.
@@ -286,6 +287,7 @@ If sign-in ever breaks after a Firebase SDK upgrade, check the browser console f
 | New device offline looked like an empty account | empty cache treated as loaded | wait for server unless cache has data; "You're offline" screen |
 | Sync silently stopped after a network/quota error | Firestore listeners end after an error | auto-resubscribe with backoff |
 | Letters dropped/doubled in search on Android | input re-rendered every keystroke | update only the list |
+| Re-joined student was billed for the months away | Re-join deleted the leaving date | `breaks` keeps each `{from,to}`; those months aren't billable |
 | Moving batch rewrote past attendance | roster used current batch | `prevBatches` + `batchOn()` |
 | Claude couldn't create the repo / enable Pages | session API limits | done manually. Claude GitHub App installed for pushes |
 

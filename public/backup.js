@@ -41,6 +41,7 @@ export function sanitizeBackup(d, defaults) {
       active: s.active !== false,
     };
     if (s.left) r.left = date(s.left, 'left');
+    if (Array.isArray(s.breaks) && s.breaks.length) r.breaks = s.breaks.slice(0, 100).map(b => ({ from: date(b && b.from, 'break'), to: date(b && b.to, 'break') }));
     return r;
   });
   const studentIds = new Set(out.students.map(s => s.id));
