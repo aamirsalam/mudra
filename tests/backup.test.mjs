@@ -73,3 +73,11 @@ test('rejects files that are not backups or are far too large', () => {
   const d = good(); d.students = Array.from({ length: 5001 }, (_, i) => ({ ...good().students[0], id: 's' + i }));
   assert.throws(() => sanitizeBackup(d, defaults), /Too many/);
 });
+
+test('keeps the months a student was away, and rejects bad dates in them', () => {
+  const d = good(); d.students[0].breaks = [{ from: '2026-08-20', to: '2026-12-10', extra: 1 }];
+  assert.deepEqual(sanitizeBackup(d, defaults).students[0].breaks, [{ from: '2026-08-20', to: '2026-12-10' }]);
+  assert.equal('breaks' in sanitizeBackup(good(), defaults).students[0], false);
+  d.students[0].breaks = [{ from: 'x', to: '2026-12-10' }];
+  assert.throws(() => sanitizeBackup(d, defaults), /Invalid break date/);
+});
