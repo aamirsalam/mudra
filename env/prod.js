@@ -9,5 +9,8 @@ window.MUDRA_ENV = {
     storageBucket: 'mudra-academy.firebasestorage.app',
     messagingSenderId: '719648476492',
     appId: '1:719648476492:web:152a371ed3246600f413e9'
-  }
+  },
+  // App Check (reCAPTCHA Enterprise site key for this project's web app). Leave as REPLACE_ME to keep it off.
+  // Setup steps: docs/PROD-SETUP.md, Part J.
+  appCheck: { siteKey: 'REPLACE_ME' }
 };

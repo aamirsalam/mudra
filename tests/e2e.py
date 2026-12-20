@@ -396,10 +396,68 @@ async def splash(b):
         if off: check('splash: logo and mark work offline', x['logo'] is not False and x['mark'] is not False, x)
     await ctx.close()
 
+async def app_check(b):
+    # off while env has no site key (the normal test config)
+    ctx, pg = await new_page(b)
+    await pg.goto(URL); await pg.wait_for_timeout(300)
+    check('App Check stays off without a site key', await pg.evaluate('window.__appCheck') is None)
+    await ctx.close()
+    # with a site key: started once, before Firestore, with auto-refreshed tokens
+    ctx, pg = await new_page(b)
+    cfg = "window.MUDRA_ENV={name:'test',firebase:{apiKey:'fake',authDomain:'fake',projectId:'fake',appId:'fake'},appCheck:{siteKey:'fake-site-key'}};"
+    await ctx.route('**/config.js', lambda r: r.fulfill(status=200, body=cfg, headers={'content-type': 'application/javascript'}))
+    await pg.goto(URL); await pg.wait_for_timeout(300)
+    await pg.click('text=Sign in with Google'); await pg.wait_for_timeout(400)
+    check('App Check starts with the site key, tokens auto-refreshed', await pg.evaluate('window.__appCheck') == 1
+          and await pg.evaluate('window.__appCheckKey') == 'fake-site-key' and await pg.evaluate('window.__appCheckRefresh') is True)
+    check('app still loads with App Check on', await pg.locator('text=Start by creating a batch').count() == 1)
+    check('no JS errors (App Check)', not pg.errors, pg.errors[:2])
+    await ctx.close()
+
+async def csv_safety(b):
+    ctx, pg = await new_page(b)
+    await signed_in_with_sample(pg)
+    await pg.click('nav >> text=Students'); await pg.click('[data-act=student-new]')
+    await pg.fill('dialog input[name=name]', '=HYPERLINK("http://x","y")'); await pg.fill('dialog input[name=phone]', '+91 98765 00010')
+    await pg.click('dialog button.primary'); await pg.wait_for_timeout(200)
+    await pg.click('nav >> text=Settings'); await pg.click('[data-act=tab][data-id=reports]'); await pg.wait_for_timeout(150)
+    async with pg.expect_download() as dl: await pg.click('[data-act=csv-month]')
+    txt = open(await (await dl.value).path(), encoding='utf-8-sig').read()
+    check('CSV: a name starting with = is kept as text', '"\'=HYPERLINK(""http://x"",""y"")"' in txt, txt[:200])
+    check('CSV: phone numbers starting with + are left as they are', '+91 98765 00010' in txt and "'+91" not in txt)
+    check('no JS errors (CSV)', not pg.errors, pg.errors[:2])
+    await ctx.close()
+
+async def old_app_import(b):
+    ctx, pg = await new_page(b)
+    await pg.goto(URL); await pg.wait_for_timeout(200)
+    async def offer(data):
+        await pg.evaluate("d=>{localStorage.setItem('dance-register',JSON.stringify(d));localStorage.removeItem('mudra-migrated')}", data)
+        await pg.reload(); await pg.wait_for_timeout(300)
+        if await pg.locator('text=Sign in with Google').count(): await pg.click('text=Sign in with Google')
+        await pg.wait_for_timeout(500)
+    bad = {'version': 2, 'batches': [{'id': 'b1', 'name': 'B', 'days': [1], 'time': ''}], 'attendance': {}, 'payments': [],
+           'students': [{'id': '"><img src=x onerror=window.__pwned=1>', 'name': 'X', 'batchId': 'b1', 'fee': 1, 'joined': '2026-06-01', 'active': True}]}
+    await offer(bad)
+    check('old-app data offered for upload', await pg.locator('[data-act=migrate]').count() == 1)
+    await pg.click('[data-act=migrate]'); await pg.wait_for_timeout(400)
+    check('old-app upload with a bad id is refused', "couldn't be read" in await pg.inner_text('#toast')
+          and not any('/students/' in k for k in await fs(pg)) and not await pg.evaluate('!!window.__pwned'))
+    good = {'version': 2, 'batches': [{'id': 'b1', 'name': 'Beginners', 'days': [1, 4], 'time': '5 pm'}], 'payments': [],
+            'attendance': {'2026-06-01|b1': ['s1']},
+            'students': [{'id': 's1', 'name': 'Old Student', 'phone': '', 'batchId': 'b1', 'fee': 1000, 'joined': '2026-06-01', 'notes': '', 'active': True}]}
+    await offer(good)
+    await pg.click('[data-act=migrate]'); await pg.wait_for_timeout(400)
+    d = await fs(pg)
+    check('valid old-app data still uploads', d.get('studios/mudra/students/s1', {}).get('name') == 'Old Student'
+          and 'studios/mudra/attendance/2026-06-01|b1' in d, list(d)[:5])
+    check('no JS errors (old-app import)', not pg.errors, pg.errors[:2])
+    await ctx.close()
+
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch()
-        for suite in (core, splash, features, resilience, tabbar, makeup, rejoin, offline_sw, restore_safety):
+        for suite in (core, splash, features, resilience, tabbar, makeup, rejoin, offline_sw, restore_safety, app_check, csv_safety, old_app_import):
             try: await suite(b)
             except Exception as e: check(f'{suite.__name__} crashed', False, repr(e)[:300])
         await b.close()
