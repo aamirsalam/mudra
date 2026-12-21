@@ -21,10 +21,11 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
-    match /studios/{studio} {
+    // Only the paths the app uses: the studio settings doc and its four collections.
+    match /studios/mudra {
       allow read, write: if allowed();
-      match /{document=**} {
-        allow read, write: if allowed();
+      match /{col}/{id} {
+        allow read, write: if allowed() && col in ['batches', 'students', 'payments', 'attendance'];
       }
     }
   }

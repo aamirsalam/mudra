@@ -1,6 +1,7 @@
 import {sanitizeBackup} from './backup.js';
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
 import {getAuth,onAuthStateChanged,GoogleAuthProvider,signInWithPopup,signInWithRedirect,getRedirectResult,signOut} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
+import {startAppCheck,siteKey} from './appcheck.js';
 import {initializeFirestore,persistentLocalCache,persistentMultipleTabManager,doc,collection,onSnapshot,writeBatch,terminate,clearIndexedDbPersistence,waitForPendingWrites} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 window.__booted=true;
 const ENV=window.MUDRA_ENV||null;
@@ -304,7 +305,7 @@ function histStudent(seg){
   // fees
   const st=feeStatus(s,m), over=overdueMonths(s,thisMonth);
   const curSt=feeStatus(s,thisMonth);
-  const feeRow=(mm,chip)=>`<div class="item"><span class="grow"><b>${monthLabel(mm)}</b><small>${rupee(s.fee)} · due ${fmtDate(dueDate(mm))}</small></span><span class="actions">${chip}${waNumber(s.phone)?`<button class="btn sm" data-act="remind" data-id="${esc(s.id)}" data-m="${mm}">Remind</button>`:''}<button class="btn primary sm" data-act="pay" data-id="${esc(s.id)}" data-m="${mm}">Mark paid</button></span></div>`;
+  const feeRow=(mm,chip)=>`<div class="item"><span class="grow"><b>${monthLabel(mm)}</b><small>${rupee(s.fee)} · due ${fmtDate(dueDate(mm))}</small></span><span class="actions">${chip}${waNumber(s.phone)?`<button class="btn sm" data-act="remind" data-id="${esc(s.id)}" data-m="${esc(mm)}">Remind</button>`:''}<button class="btn primary sm" data-act="pay" data-id="${esc(s.id)}" data-m="${esc(mm)}">Mark paid</button></span></div>`;
   const pays=state.payments.filter(p=>p.studentId===s.id).sort((a,b)=>b.month.localeCompare(a.month)).slice(0,6);
   const fees=[];
   over.forEach(mm=>fees.push(feeRow(mm,'<span class="chip due">Overdue</span>')));
@@ -360,7 +361,7 @@ function viewFees(){
   if(!rows.length)return h+empty('No fees for this month','','');
   const row=({s,st,earlier})=>{
     const isDue=st.k==='overdue'||st.k==='upcoming';
-    const right=isDue?`${st.k==='overdue'?feeChip(st):''}${waNumber(s.phone)?`<button class="btn sm" data-act="remind" data-id="${esc(s.id)}" data-m="${m}">Remind</button>`:''}<button class="btn primary sm" data-act="pay" data-id="${esc(s.id)}" data-m="${m}">Mark paid</button>`:feeChip(st);
+    const right=isDue?`${st.k==='overdue'?feeChip(st):''}${waNumber(s.phone)?`<button class="btn sm" data-act="remind" data-id="${esc(s.id)}" data-m="${esc(m)}">Remind</button>`:''}<button class="btn primary sm" data-act="pay" data-id="${esc(s.id)}" data-m="${esc(m)}">Mark paid</button>`:feeChip(st);
     const sub=st.p?`<small class="okt">${rupee(st.p.amount)} · ${esc(st.p.mode)} · ${dayMonth(st.p.date)} ${waNumber(s.phone)?` · <button class="link u" data-act="receipt" data-id="${esc(st.p.id)}">receipt</button>`:''} · <button class="link u" data-act="pay-undo" data-id="${esc(st.p.id)}">undo</button></small>`
       :st.k==='notyet'?`<small>Joined ${fmtDate(s.joined)}</small>`:`<small>${rupee(s.fee)}</small>`;
     return `<div class="item${isDue?'':' compact'}"><span class="av">${esc(initials(s.name))}</span><span class="grow"><button class="link" data-act="open-student" data-id="${esc(s.id)}">${esc(s.name)}</button>${sub}${earlier?`<button class="link u" data-act="open-student" data-id="${esc(s.id)}">+ ${earlier} earlier month${earlier>1?'s':''} unpaid</button>`:''}</span><span class="actions">${right}</span></div>`;
@@ -409,8 +410,8 @@ function viewSettings(){
   return `<div class="card"><h2>Batches</h2><div class="list">${state.batches.map(b=>`<button class="item compact" data-act="batch-edit" data-id="${esc(b.id)}"><span class="grow"><b>${esc(b.name)}</b><small>${WEEK.filter(d=>b.days.includes(d)).map(d=>DAYS[d]).join(', ')||'No days set'}${b.time?' · '+esc(b.time):''} · ${studentsIn(b.id).length} students</small></span><span class="chev">›</span></button>`).join('')||'<p class="hint">No batches yet.</p>'}</div>
     <div style="margin-top:12px"><button class="btn primary" data-act="batch-new">+ Add batch</button></div></div>
   <div class="card"><h2>Fees</h2>
-    <div class="bar"><label class="field"><span>Monthly fee (₹)</span><input id="set-fee" type="number" min="0" step="50" inputmode="numeric" value="${state.defaultFee}"></label>
-    <label class="field"><span>Due on day</span><input id="set-due" type="number" min="1" max="28" inputmode="numeric" value="${state.dueDay}"></label></div>
+    <div class="bar"><label class="field"><span>Monthly fee (₹)</span><input id="set-fee" type="number" min="0" step="50" inputmode="numeric" value="${esc(state.defaultFee)}"></label>
+    <label class="field"><span>Due on day</span><input id="set-due" type="number" min="1" max="28" inputmode="numeric" value="${esc(state.dueDay)}"></label></div>
     <p class="hint">Used for new students. A student who joins after the due day starts paying next month.</p>
     <button class="btn sm" data-act="apply-fee">Change all current students to ${rupee(state.defaultFee)}</button></div>
   <div class="card"><h2>WhatsApp messages</h2>
@@ -531,8 +532,8 @@ function studentForm(s){
     <label class="field"><span>Name</span><input name="name" required value="${esc(s.name)}" autocomplete="off"></label>
     <label class="field"><span>WhatsApp number (student or parent)</span><input name="phone" type="tel" value="${esc(s.phone)}" placeholder="98765 43210"></label>
     <label class="field"><span>Batch</span><select name="batchId">${state.batches.map(b=>`<option value="${esc(b.id)}"${b.id===s.batchId?' selected':''}>${esc(b.name)}</option>`).join('')}</select></label>
-    <div class="bar" style="margin:0"><label class="field grow"><span>Monthly fee (₹)</span><input name="fee" type="number" min="0" step="50" inputmode="numeric" value="${s.fee}"></label>
-    <label class="field grow"><span>Joined on</span><input name="joined" type="date" required value="${s.joined||''}"></label></div>
+    <div class="bar" style="margin:0"><label class="field grow"><span>Monthly fee (₹)</span><input name="fee" type="number" min="0" step="50" inputmode="numeric" value="${esc(s.fee)}"></label>
+    <label class="field grow"><span>Joined on</span><input name="joined" type="date" required value="${esc(s.joined||'')}"></label></div>
     <p class="hint" id="first-due" style="margin:-6px 0 0">${firstDueText(s.joined)}</p>
     <label class="field"><span>Notes (optional)</span><textarea name="notes" rows="2">${esc(s.notes)}</textarea></label>
     <div class="dlg-actions">${isNew?'':`<span class="left"><button type="button" class="btn sm" data-act="student-archive" data-id="${esc(s.id)}">${s.active?'Mark as left':'Re-join'}</button><button type="button" class="btn danger sm" data-act="student-delete" data-id="${esc(s.id)}">Delete</button></span>`}${cancelBtns(isNew?'Add':'Save')}</div>`,
@@ -548,7 +549,7 @@ function studentForm(s){
 function payForm(sid,m){
   const s=studentById(sid);
   openDlg(`<h2>Fee received</h2><p class="hint">${esc(s.name)} · ${monthLabel(m)}</p>
-    <label class="field"><span>Amount (₹)</span><input name="amount" type="number" min="0" inputmode="numeric" required value="${s.fee}"></label>
+    <label class="field"><span>Amount (₹)</span><input name="amount" type="number" min="0" inputmode="numeric" required value="${esc(s.fee)}"></label>
     <label class="field"><span>Received on</span><input name="date" type="date" required value="${today}"></label>
     <label class="field"><span>Mode</span><select name="mode">${['UPI','Cash','Bank transfer','Other'].map(x=>`<option${x===ui.lastMode?' selected':''}>${x}</option>`).join('')}</select></label>
     ${waNumber(s.phone)?`<label class="check"><input type="checkbox" name="receipt"> Send receipt on WhatsApp</label>`:''}
@@ -559,7 +560,9 @@ function payForm(sid,m){
 
 /* ---------- files ---------- */
 function download(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000)}
-const csv=rows=>'﻿'+rows.map(r=>r.map(v=>{v=String(v??'');return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v}).join(',')).join('\r\n');
+// A cell starting with = + - @ (or tab / CR) runs as a formula in Excel, so prefix it with ' (plain numbers and phone numbers are left alone)
+const cell=v=>{v=String(v??'');return /^[=+\-@\t\r]/.test(v)&&!/^[+-]?[\d\s.]+$/.test(v)?"'"+v:v};
+const csv=rows=>'﻿'+rows.map(r=>r.map(v=>{v=cell(v);return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v}).join(',')).join('\r\n');
 
 /* ---------- sample data ---------- */
 function loadDemo(){
@@ -591,7 +594,8 @@ const ACT={
   signin:()=>signIn(),
   signout:()=>{if(phase==='ready'&&!confirm('Sign out of Mudra on this device?'))return;doSignOut()},
   migrate:()=>{if(!confirm(`Upload ${legacy.students.length} students and their attendance and fees to your account?`))return;
-    state=Object.assign(fresh(),clean(legacy));delete state.studio;state.version=fresh().version;ui.batch=null;ui.hStudent=null;
+    let d;try{d=sanitizeBackup(clean(legacy),fresh())}catch(e){toast("The old app's data couldn't be read: "+e.message);return}
+    state=d;ui.batch=null;ui.hStudent=null;
     lsSet('mudra-migrated','1');save();render();toast('Data uploaded')},
   'migrate-skip':()=>{lsSet('mudra-migrated','1');render()},
   'dlg-close':()=>dlg.close(),
@@ -639,7 +643,7 @@ const ACT={
       <p class="hint" style="margin:0">Counts as present for this class.</p>
       <label class="field"><span>Day she came</span><input type="date" name="on" required value="${esc(mk?mk.on:yest)}" max="${today}"></label>
       <label class="field"><span>Note (optional)</span><input name="note" value="${esc(mk?mk.note:'')}" placeholder="e.g. came with the Friday batch"></label>
-      <div class="dlg-actions">${mk?'<span class="left"><button type="button" class="btn danger sm" data-act="makeup-remove" data-id="'+id+'">Remove make-up</button></span>':''}${cancelBtns(mk?'Save':'Mark make-up')}</div>`,
+      <div class="dlg-actions">${mk?'<span class="left"><button type="button" class="btn danger sm" data-act="makeup-remove" data-id="'+esc(id)+'">Remove make-up</button></span>':''}${cancelBtns(mk?'Save':'Mark make-up')}</div>`,
     fd=>{const on=fd.get('on');if(!on)return false;
       const a=state.attendance[k]||[];if(!a.includes(id))a.push(id);state.attendance[k]=a;delete state.off[k];
       state.makeup[k]={...(state.makeup[k]||{}),[id]:{on,note:(fd.get('note')||'').trim()}};toast('Marked as make-up')});
@@ -746,6 +750,7 @@ window.addEventListener('offline',()=>{if(phase!=='ready')render();else if(tab==
   // Sign in through this site's own /__/auth handler (Firebase Hosting) so redirects work in Safari/iOS PWAs
   if(!/^(localhost|127\.0\.0\.1)$/.test(location.hostname))cfg.authDomain=location.hostname;
   const app=initializeApp(cfg);
+  startAppCheck(app,siteKey(ENV));   // before Firestore, so its requests carry App Check tokens (off until a site key is set)
   auth=getAuth(app);
   db=initializeFirestore(app,{localCache:persistentLocalCache({tabManager:persistentMultipleTabManager()})});
   legacy=await loadLegacy();
