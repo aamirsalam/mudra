@@ -256,6 +256,14 @@ async def tabbar(b):
     await pg.wait_for_timeout(2600); await pg.evaluate("document.querySelector('#toast').classList.add('show')"); await pg.wait_for_timeout(350)
     gap = await pg.evaluate("document.querySelector('nav').getBoundingClientRect().top-document.querySelector('#toast').getBoundingClientRect().bottom")
     check('toast sits above the tab bar', gap > 0, f'gap={gap}')
+    # a two-line message must disappear completely (it once stayed half visible over the tabs) and never block a tap
+    await pg.set_viewport_size({'width': 375, 'height': 720}); await pg.click('nav >> text=Fees'); await pg.wait_for_timeout(300)
+    await pg.locator('[data-act=waive],[data-act=unwaive]').first.click(); await pg.wait_for_timeout(500)
+    seen = "getComputedStyle(document.getElementById('toast')).opacity"
+    check('toast: shown after an action', await pg.evaluate(seen) == '1' and await pg.locator('#toast.show').count() == 1)
+    await pg.wait_for_timeout(2700)
+    check('toast: fully gone after a few seconds', await pg.evaluate(seen) == '0', await pg.evaluate(seen))
+    check('toast: never blocks taps', await pg.evaluate("getComputedStyle(document.getElementById('toast')).pointerEvents") == 'none')
     check('no JS errors (tab bar)', not pg.errors, pg.errors[:2])
     await ctx.close()
 
