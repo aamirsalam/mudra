@@ -208,7 +208,8 @@ const fillMsg=(s,m)=>(state.waTemplate||DEFAULT_MSG).replace(/\{(\w+)\}/g,(x,k)=
 
 /* ---------- UI bits ---------- */
 let toastT;
-function toast(msg){const t=document.getElementById('toast');t.textContent=msg;t.classList.add('show');clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove('show'),2400)}
+// quiet: only for screen readers, when something on screen already says it
+function toast(msg,quiet){const t=document.getElementById('toast');t.textContent=msg;t.classList.toggle('show',!quiet);if(quiet)return;clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove('show'),2400)}
 const empty=(title,text,action)=>`<div class="empty"><h3>${title}</h3>${text?`<p>${text}</p>`:''}${action||''}</div>`;
 function backupBanner(){
   if(!state.students.length)return'';
@@ -520,7 +521,7 @@ function render(){
   placePill(pillTab!==null&&pillTab!==navTab);pillTab=navTab;
   const mo=motion, was=mo==='fees'&&tab==='fees'&&!reduceMotion.matches?feeSnap():null;motion=null;
   document.getElementById('main').innerHTML=migrateBanner()+VIEWS[tab]();
-  playView(mo);if(was)playFees(was);
+  playView(mo);const sl=slipNext;slipNext=null;const wait=sl?playSlip(sl):0;if(was)playFees(was,wait);
 }
 
 /* ---------- motion: only where it explains a change; off with reduced motion ---------- */
@@ -528,17 +529,43 @@ let motion=null, segWas=null, belled=false;   // motion: 'fees' | {dir} set by t
 const EASE='cubic-bezier(.22,1,.36,1)', mainEl=document.getElementById('main');
 const feeSnap=()=>({rows:new Map([...mainEl.querySelectorAll('.fees [data-key]')].map(e=>[e.dataset.key,{y:e.getBoundingClientRect().top,st:e.dataset.st}])),
   owed:Number(mainEl.querySelector('.owed b')?.dataset.n), bar:mainEl.querySelector('.meter i')?.offsetWidth});
-function playFees(was){
+// Saving a payment prints a small receipt and stamps it Paid. The payment is already stored; any tap or key skips it,
+// nothing waits for it, and payments in quick succession get a short version.
+let slipNext=null, slipLast=0, slipSkip=null;
+function playSlip({p,s,box}){
+  if(slipSkip)slipSkip();
+  const quick=Date.now()-slipLast<45000;slipLast=Date.now();
+  const T=quick?{ghost:140,print:90,feed:0,stamp:170,at:150,out:560,exit:200}:{ghost:260,print:130,feed:640,stamp:260,at:850,out:1560,exit:320};
+  const el=document.createElement('div');el.className='slipwrap';el.setAttribute('aria-hidden','true');
+  el.innerHTML=`<i class="ghost" style="left:${box.left}px;top:${box.top}px;width:${box.width}px;height:${box.height}px"></i><div class="slipfall"><div class="slip"><small>Mudra</small><b>${rupee(p.amount)}</b><span>${esc(s.name)}</span><span>${monthLabel(p.month)}</span><span>${esc(p.mode)}, ${dayMonth(p.date)}</span></div><em>Paid</em></div>`;
+  document.body.append(el);
+  const q=c=>el.querySelector(c), go=(e,k,o)=>e.animate(k,{fill:'both',...o});
+  go(el,[{backgroundColor:'rgba(20,8,8,.42)'},{backgroundColor:'rgba(20,8,8,.42)',offset:.8},{backgroundColor:'rgba(20,8,8,0)'}],{duration:T.out+T.exit});
+  go(q('.ghost'),[{opacity:1,transform:'none'},{opacity:0,transform:'scale(.68,.8)'}],{duration:T.ghost,easing:'cubic-bezier(.5,0,.2,1)'});
+  if(T.feed)go(q('.slip'),[{opacity:1,clipPath:'inset(0 0 100% 0)'},{opacity:1,clipPath:'inset(0 0 0 0)'}],{duration:T.feed,delay:T.print,easing:'steps(11,end)'});
+  else go(q('.slip'),[{opacity:0,transform:'scale(.94)'},{opacity:1,transform:'none'}],{duration:T.print,easing:EASE});
+  go(q('em'),[{opacity:0,transform:'rotate(-24deg) scale(2.4)'},{opacity:1,transform:'rotate(-11deg) scale(.93)',offset:.72,easing:'ease-out'},{opacity:1,transform:'rotate(-11deg)'}],{duration:T.stamp,delay:T.at,easing:'cubic-bezier(.6,0,.9,.4)'});
+  const hit=T.at+T.stamp*.72;
+  q('.slipfall').animate([{transform:'none'},{transform:'translateY(5px) rotate(.8deg)'},{transform:'none'}],{duration:170,delay:hit,easing:'ease-out'});
+  const buzz=setTimeout(()=>{try{navigator.vibrate&&navigator.vibrate(18)}catch(e){}},hit);
+  const end=()=>{if(slipSkip!==end)return;slipSkip=null;clearTimeout(buzz);el.remove();removeEventListener('pointerdown',end,true);removeEventListener('keydown',end,true);
+    mainEl.getAnimations({subtree:true}).forEach(a=>{if(a.effect.getComputedTiming().progress===0||a.effect.getTiming().delay)a.finish()})};
+  slipSkip=end;addEventListener('pointerdown',end,true);addEventListener('keydown',end,true);
+  q('.slipfall').animate([{opacity:1,transform:'none'},{opacity:0,transform:'translateY(-45vh)'}],{duration:T.exit,delay:T.out,easing:'cubic-bezier(.5,0,1,.6)',fill:'forwards'}).onfinish=()=>{
+    slipSkip=null;el.remove();removeEventListener('pointerdown',end,true);removeEventListener('keydown',end,true)};
+  return T.out;
+}
+function playFees(was,delay=0){
   // the row's tick draws, the others slide to their new places, the bar grows and the total counts to its new value
   mainEl.querySelectorAll('.fees [data-key]').forEach(e=>{
     const o=was.rows.get(e.dataset.key),y=e.getBoundingClientRect().top;if(!o)return;
-    if(Math.abs(o.y-y)>1&&y<innerHeight+80&&y>-80)e.animate([{transform:`translateY(${o.y-y}px)`},{transform:'none'}],{duration:240,easing:EASE});
-    if(e.dataset.st==='paid'&&o.st!=='paid')e.querySelector('.chip path')?.animate([{strokeDasharray:1,strokeDashoffset:1},{strokeDasharray:1,strokeDashoffset:0}],{duration:260,easing:'ease-out'});
+    if(Math.abs(o.y-y)>1&&y<innerHeight+80&&y>-80)e.animate([{transform:`translateY(${o.y-y}px)`},{transform:'none'}],{duration:240,delay,easing:EASE,fill:'backwards'});
+    if(e.dataset.st==='paid'&&o.st!=='paid')e.querySelector('.chip path')?.animate([{strokeDasharray:1,strokeDashoffset:1},{strokeDasharray:1,strokeDashoffset:0}],{duration:260,delay,easing:'ease-out',fill:'backwards'});
   });
   const bar=mainEl.querySelector('.meter i');
-  if(bar&&was.bar!==undefined&&bar.offsetWidth)bar.animate([{transform:`scaleX(${was.bar/bar.offsetWidth})`},{transform:'none'}],{duration:300,easing:EASE});
+  if(bar&&was.bar!==undefined&&bar.offsetWidth)bar.animate([{transform:`scaleX(${was.bar/bar.offsetWidth})`},{transform:'none'}],{duration:300,delay,easing:EASE,fill:'backwards'});
   const el=mainEl.querySelector('.owed b'),to=el&&Number(el.dataset.n);
-  if(el&&was.owed>=0&&was.owed!==to){const t0=performance.now(),step=t=>{const p=Math.min(1,Math.max(0,(t-t0)/300));el.textContent=rupee(Math.round(p===1?to:was.owed+(to-was.owed)*(1-(1-p)**3)));if(p<1&&el.isConnected)requestAnimationFrame(step)};requestAnimationFrame(step)}
+  if(el&&was.owed>=0&&was.owed!==to){if(delay)el.textContent=rupee(was.owed);const t0=performance.now()+delay,step=t=>{const p=delay&&!slipSkip&&t<t0?1:Math.min(1,Math.max(0,(t-t0)/300));el.textContent=rupee(Math.round(p===1?to:was.owed+(to-was.owed)*(1-(1-p)**3)));if(p<1&&el.isConnected)requestAnimationFrame(step)};requestAnimationFrame(step)}
 }
 function playView(m){
   const on=mainEl.querySelector('.seg button.on'), seg=on&&{act:on.dataset.act,x:on.offsetLeft,w:on.offsetWidth};
@@ -627,7 +654,10 @@ function payForm(sid,m,from){
     <label class="field"><span>Mode</span><select name="mode">${['UPI','Cash','Bank transfer','Other'].map(x=>`<option${x===ui.lastMode?' selected':''}>${x}</option>`).join('')}</select></label>
     ${waNumber(s.phone)?`<label class="check"><input type="checkbox" name="receipt"> Send receipt on WhatsApp</label>`:''}
     <div class="dlg-actions">${cancelBtns('Save payment')}</div>`,
-  fd=>{ui.lastMode=fd.get('mode');const p={id:uid(),studentId:sid,month:m,amount:Number(fd.get('amount')),date:fd.get('date'),mode:fd.get('mode')};state.payments.push(p);motion='fees';toast(tab==='fees'&&ui.feeShow==='due'?s.name+' is now under Paid':'Payment saved');
+  fd=>{ui.lastMode=fd.get('mode');const p={id:uid(),studentId:sid,month:m,amount:Number(fd.get('amount')),date:fd.get('date'),mode:fd.get('mode')};state.payments.push(p);motion='fees';
+    const show=!reduceMotion.matches&&!fd.get('receipt');   // sending on WhatsApp leaves the app, so no show then
+    if(show)slipNext={p,s,box:dlg.getBoundingClientRect()};
+    toast(tab==='fees'&&ui.feeShow==='due'?s.name+' is now under Paid':'Payment saved',show);
     if(fd.get('receipt'))sendReceipt(s,p)},from);
 }
 
