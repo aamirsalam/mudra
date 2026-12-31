@@ -524,7 +524,7 @@ function render(){
   document.querySelector('nav').hidden=!ready;
   if(!ready){const g=gate();document.getElementById('main').innerHTML=g;setSplash(!g);return}
   setSplash(false);
-  if(tab==='student'&&!studentById(ui.hStudent)&&stack.length){ownPops++;history.back();dropPage(false);return}
+  if(tab==='student'&&!studentById(ui.hStudent)&&stack.length){popHistory();dropPage(false);return}
   const navTab=stack.length?stack[0].tab:tab;
   document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.id===navTab));
   placePill(pillTab!==null&&pillTab!==navTab);pillTab=navTab;
@@ -539,11 +539,13 @@ function render(){
 /* ---------- pages that slide in over a tab (a student, reports) and back out ---------- */
 // Each one is also a browser history entry, so the Android back button and the iPhone edge swipe go back too.
 const TABNAME={today:'Today',history:'History',students:'Students',fees:'Fees',settings:'Settings',reports:'Reports',student:'Student'};
-const stack=[];let ownPops=0;
+// Not on an iPhone home-screen app: its built-in swipe shows a blank page for in-app entries, so swipeBack() below does it.
+const stack=[], useHistory=navigator.standalone!==true;let ownPops=0;
+const popHistory=(n=1)=>{if(useHistory){ownPops++;history.go(-n)}};
 try{history.scrollRestoration='manual'}catch(e){}
-function pushPage(id){stack.push({tab,y:scrollY,student:ui.hStudent});history.pushState({page:id},'');tab=id;motion={page:1};render()}
+function pushPage(id){stack.push({tab,y:scrollY,student:ui.hStudent});if(useHistory)history.pushState({page:id},'');tab=id;motion={page:1};render()}
 function dropPage(animate=true){const p=stack.pop();if(!p)return;tab=p.tab;if(p.tab==='student')ui.hStudent=p.student;motion=animate?{page:-1,y:p.y}:null;render();if(!animate)window.scrollTo(0,p.y)}
-function closePage(){if(!stack.length)return;ownPops++;history.back();dropPage()}
+function closePage(){if(!stack.length)return;popHistory();dropPage()}
 addEventListener('popstate',e=>{if(ownPops){ownPops--;return}if(!stack.length)return;if(dlg.open)dlg.close();dropPage(!e.hasUAVisualTransition)});
 let slideEnd=null;
 // phone: the whole screen moves, like a native app. Wider screens: a short slide of the content
@@ -560,10 +562,48 @@ function slidePage(was,dir){
 }
 // a still copy of the screen being left, at its scroll position
 function pageCopy(){
-  const box=document.createElement('div');box.className='pagewas';box.inert=true;box.setAttribute('aria-hidden','true');
+  const box=document.createElement('div');box.className='pagewas'+(document.body.classList.contains('paged')?' paged':'');box.inert=true;box.setAttribute('aria-hidden','true');
   [document.querySelector('header'),mainEl].forEach(e=>{const r=e.getBoundingClientRect();if(!r.height||r.bottom<0)return;const c=e.cloneNode(true);
     c.removeAttribute('id');c.querySelectorAll('[id]').forEach(x=>x.removeAttribute('id'));c.style.cssText=`position:absolute;margin:0;top:${r.top}px;left:${r.left}px;width:${r.width}px`;box.append(c)});
   return box;
+}
+
+// the page underneath, freshly drawn at its scroll position, so a swipe uncovers the real thing
+function pageUnder(){
+  const p=stack.pop(),was=[tab,ui.hStudent];tab=p.tab;if(p.tab==='student')ui.hStudent=p.student;
+  let html='';try{html=migrateBanner()+VIEWS[tab]()}finally{stack.push(p);[tab,ui.hStudent]=was}
+  const box=document.createElement('div');box.className='pagewas'+(stack.length>1?' paged':'');box.inert=true;box.setAttribute('aria-hidden','true');box.style.zIndex=2;
+  const hd=document.querySelector('header').cloneNode(true),m=document.createElement('main'),roll=document.createElement('div');
+  m.innerHTML=html;[hd,m].forEach(e=>{e.removeAttribute('id');e.querySelectorAll('[id]').forEach(x=>x.removeAttribute('id'))});
+  roll.className=box.className.includes('paged')?'paged':'';roll.style.cssText=`position:absolute;left:0;right:0;top:${-p.y}px`;roll.append(hd,m);box.append(roll);return box;
+}
+// iPhone home-screen app: drag from the left edge and the page follows the finger; let go past the middle, or flick, to go back
+let swipe=null;
+function swipeAt(x){const w=innerWidth,k=Math.min(1,Math.max(0,x/w));mainEl.style.transform=`translateX(${k*w}px)`;swipe.box.style.transform=`translateX(${-28*(1-k)}%)`;swipe.box.style.filter=`brightness(${.82+.18*k})`;swipe.k=k}
+function swipeStop(go){
+  const s=swipe;swipe=null;if(!s||!s.box)return;
+  const w=innerWidth,to=go?1:0,o={duration:Math.max(120,260*Math.abs(to-s.k)),easing:'cubic-bezier(.32,.72,0,1)',fill:'forwards'};
+  const b=s.box.animate([{transform:s.box.style.transform,filter:s.box.style.filter},{transform:go?'none':'translateX(-28%)',filter:go?'brightness(1)':'brightness(.82)'}],o);
+  const a=mainEl.animate([{transform:mainEl.style.transform},{transform:`translateX(${to*w}px)`}],o);
+  slideEnd=()=>{slideEnd=null;a.onfinish=null;if(go)dropPage(false);mainEl.style.transform='';a.cancel();b.cancel();s.box.remove();mainEl.classList.remove('over');document.documentElement.classList.remove('sliding')};
+  a.onfinish=slideEnd;
+}
+if(!useHistory){
+  addEventListener('touchstart',e=>{
+    if(swipe||slideEnd||!stack.length||dlg.open||e.touches.length!==1||e.target.closest('nav'))return;
+    const t=e.touches[0];if(t.clientX<32)swipe={x:t.clientX,y:t.clientY,lx:t.clientX,lt:e.timeStamp,v:0};
+  },{passive:true});
+  addEventListener('touchmove',e=>{
+    if(!swipe)return;const t=e.touches[0],dx=t.clientX-swipe.x,dy=t.clientY-swipe.y;
+    if(!swipe.box){
+      if(Math.abs(dy)>10&&Math.abs(dy)>Math.abs(dx)){swipe=null;return}
+      if(dx<6)return;
+      swipe.box=pageUnder();document.body.append(swipe.box);mainEl.classList.add('over');document.documentElement.classList.add('sliding');
+    }
+    e.preventDefault();if(e.timeStamp>swipe.lt)swipe.v=(t.clientX-swipe.lx)/(e.timeStamp-swipe.lt);swipe.lx=t.clientX;swipe.lt=e.timeStamp;swipeAt(dx);
+  },{passive:false});
+  addEventListener('touchend',()=>{if(swipe)swipeStop(swipe.v>.35||(swipe.k>.45&&swipe.v>-.2))});
+  addEventListener('touchcancel',()=>{if(swipe)swipeStop(false)});
 }
 
 /* ---------- motion: only where it explains a change; off with reduced motion ---------- */
@@ -753,7 +793,7 @@ const ACT={
   tab:id=>{
     if(id==='reports'){pushPage('reports');return}
     if(stack.length&&id===stack[0].tab&&stack.length===1){closePage();return}   // the lit tab goes back to its list
-    if(stack.length){ownPops++;history.go(-stack.length);stack.length=0}
+    if(stack.length){popHistory(stack.length);stack.length=0}
     tab=id;render();window.scrollTo(0,0)},
   'page-back':()=>closePage(),
   signin:()=>signIn(),
@@ -788,7 +828,7 @@ const ACT={
     for(const k in state.attendance)state.attendance[k]=state.attendance[k].filter(x=>x!==id);
     for(const k in state.makeup)delete state.makeup[k][id];
     state.payments=state.payments.filter(p=>p.studentId!==id);
-    if(ui.hStudent===id){ui.hStudent=null;if(tab==='student'){ownPops++;history.back();const p=stack.pop();tab=p.tab}}
+    if(ui.hStudent===id){ui.hStudent=null;if(tab==='student'){popHistory();const p=stack.pop();tab=p.tab}}
     dlg.close();save();render();
   },
   toggle:id=>{

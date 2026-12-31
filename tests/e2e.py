@@ -307,6 +307,43 @@ async def pages(b):
     check('no JS errors (pages)', not pg.errors, pg.errors[:2])
     await ctx.close()
 
+async def ios_swipe(b):
+    # iPhone home-screen app: our own swipe back, because the built-in one shows a blank page
+    ctx, pg = await new_page(b, mobile=True, has_touch=True); await pg.set_viewport_size({'width': 390, 'height': 480})
+    await ctx.add_init_script("Object.defineProperty(navigator,'standalone',{value:true})")
+    await signed_in_with_sample(pg); await pg.click('nav >> text=Fees'); await pg.wait_for_timeout(300)
+    cdp = await ctx.new_cdp_session(pg)
+    async def drag(xs, y0=200, dy=0, up=True):
+        await cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': xs[0], 'y': y0}]})
+        for i, x in enumerate(xs[1:]):
+            await cdp.send('Input.dispatchTouchEvent', {'type': 'touchMove', 'touchPoints': [{'x': x, 'y': y0 + dy * (i + 1)}]}); await pg.wait_for_timeout(40)
+        if up: await cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []}); await pg.wait_for_timeout(500)
+    n0 = await pg.evaluate('history.length')
+    await pg.evaluate('scrollTo(0,260)'); await pg.wait_for_timeout(100); y0 = await pg.evaluate('Math.round(scrollY)')
+    first = "(q=>{const e=[...document.querySelectorAll(q+' .fees .name')].map(x=>[x.innerText,Math.round(x.getBoundingClientRect().top)]);return e})"
+    before = await pg.evaluate(first + "('#main')")
+    async def open_(): await pg.locator('.fees .item .name').nth(3).click(); await pg.wait_for_timeout(600)
+    await open_()
+    check('iphone: adds no history entry, so the built-in swipe stays out of it', await pg.evaluate('history.length') == n0)
+    await drag([6, 20, 60, 110, 150], up=False)
+    under = await pg.evaluate(first + "('.pagewas')")
+    check('iphone: the real list shows under the finger, in its place', under == before and len(under) > 0, (under[:2], before[:2]))
+    check('iphone: the page follows the finger', 130 <= await pg.evaluate("document.getElementById('main').getBoundingClientRect().left") <= 150)
+    await cdp.send('Input.dispatchTouchEvent', {'type': 'touchMove', 'touchPoints': [{'x': 60, 'y': 200}]}); await pg.wait_for_timeout(60)
+    await cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []}); await pg.wait_for_timeout(500)
+    check('iphone: letting go early stays on the page', await pg.locator('#main .ptitle').count() == 1 and await pg.locator('.pagewas').count() == 0)
+    await drag([6, 40, 120, 220, 300])
+    check('iphone: a full swipe goes back to the same place', await pg.locator('.ptitle').count() == 0 and await pg.evaluate('Math.round(scrollY)') == y0 and await pg.evaluate(first + "('#main')") == before
+          and await pg.locator('.pagewas').count() == 0 and not await pg.evaluate("document.getElementById('main').style.transform"))
+    await open_(); await drag([200, 260, 340])
+    check('iphone: a swipe from the middle does nothing', await pg.locator('#main .ptitle').count() == 1)
+    await drag([10, 12, 13, 14], y0=300, dy=-30)
+    check('iphone: scrolling near the edge is not a swipe', await pg.locator('#main .ptitle').count() == 1 and await pg.locator('.pagewas').count() == 0)
+    await pg.click('.backbtn'); await pg.wait_for_timeout(600)
+    check('iphone: the Back button still works', await pg.locator('.ptitle').count() == 0)
+    check('no JS errors (iphone)', not pg.errors, pg.errors[:2])
+    await ctx.close()
+
 async def updates(b):
     # After a deploy the page and its scripts must come from the same version, even if the browser still holds old
     # scripts in its cache (new styles once ran with the previous app code). No routing here: it turns the cache off.
@@ -669,7 +706,7 @@ async def old_app_import(b):
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch()
-        for suite in (core, splash, features, resilience, tabbar, makeup, rejoin, history_layout, waive, fee_filters, pay_pop, pages, updates, offline_sw, restore_safety, app_check, csv_safety, old_app_import):
+        for suite in (core, splash, features, resilience, tabbar, makeup, rejoin, history_layout, waive, fee_filters, pay_pop, pages, ios_swipe, updates, offline_sw, restore_safety, app_check, csv_safety, old_app_import):
             try: await suite(b)
             except Exception as e: check(f'{suite.__name__} crashed', False, repr(e)[:300])
         await b.close()
