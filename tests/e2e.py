@@ -276,6 +276,37 @@ async def pay_pop(b):
     check('no JS errors (pay)', not pg.errors, pg.errors[:2])
     await ctx.close()
 
+async def pages(b):
+    ctx, pg = await new_page(b, mobile=True); await pg.set_viewport_size({'width': 390, 'height': 480})
+    await signed_in_with_sample(pg); await pg.click('nav >> text=Fees'); await pg.wait_for_timeout(200)
+    st = "({title:document.querySelector('.ptitle')?.innerText,on:document.querySelector('nav button.on').dataset.id,y:Math.round(scrollY),left:document.querySelectorAll('.pagewas').length,wide:document.documentElement.scrollWidth-innerWidth,rows:document.querySelectorAll('#main .fees [data-key]').length})"
+    await pg.evaluate('scrollTo(0,260)'); await pg.wait_for_timeout(100); y0 = (await pg.evaluate(st))['y']
+    row = pg.locator('.fees .item .name').nth(3); nm = await row.inner_text()
+    await row.click(); await pg.wait_for_timeout(120); mid = await pg.evaluate(st)
+    check('page: the old screen slides away under the new one', mid['left'] == 1 and mid['wide'] <= 0, mid)
+    await pg.wait_for_timeout(500); a = await pg.evaluate(st)
+    check('page: student opens over Fees, tab stays on Fees', a['title'] == nm and a['on'] == 'fees' and a['y'] == 0 and a['left'] == 0, a)
+    await pg.click('.backbtn'); await pg.wait_for_timeout(600); z = await pg.evaluate(st)
+    check('page: Back returns to the same place in the list', z['title'] is None and z['y'] == y0 and z['rows'] > 0 and z['left'] == 0, (y0, z))
+    await pg.locator('.fees .item .name').nth(3).click(); await pg.wait_for_timeout(500); await pg.go_back(); await pg.wait_for_timeout(600); z = await pg.evaluate(st)
+    check("page: the phone's own back button works too", z['title'] is None and z['y'] == y0 and z['on'] == 'fees', z)
+    await pg.locator('.fees .item .name').nth(3).click(); await pg.wait_for_timeout(500); await pg.click('nav >> text=Today'); await pg.wait_for_timeout(300)
+    check('page: another tab leaves the page', await pg.locator('#t-date').count() == 1 and not await pg.evaluate("document.body.classList.contains('paged')"))
+    # reports from Fees, a student from there, and back twice
+    await pg.click('nav >> text=Fees'); await pg.click('.moneyrow'); await pg.wait_for_timeout(500); await pg.locator('[data-act=open-student]').first.click(); await pg.wait_for_timeout(500)
+    t1 = await pg.inner_text('.backbtn'); await pg.click('.backbtn'); await pg.wait_for_timeout(500); t2 = await pg.inner_text('.backbtn'); await pg.click('.backbtn'); await pg.wait_for_timeout(500)
+    check('page: Back retraces each step', (t1.strip(), t2.strip()) == ('Reports', 'Fees') and (await pg.evaluate(st))['rows'] > 0, (t1, t2))
+    # deleting the student closes the page
+    await pg.locator('.fees .item .name').nth(3).click(); await pg.wait_for_timeout(500); await pg.click('[data-act=student-edit]'); await pg.click('[data-act=student-delete]'); await pg.wait_for_timeout(400)
+    check('page: deleting the student goes back to the list', (await pg.evaluate(st))['rows'] > 0 and await pg.locator('.ptitle').count() == 0)
+    await pg.click('nav >> text=Settings')
+    check('sound: off until switched on', not await pg.is_checked('#set-sound'))
+    await pg.click('#set-sound'); await pg.click('nav >> text=Today'); await pg.click('nav >> text=Settings')
+    check('sound: the choice is remembered', await pg.is_checked('#set-sound'))
+    await pg.click('nav >> text=Fees'); await pg.locator('.fees [data-act=pay]').first.click(); await pg.click('dialog button.primary'); await pg.wait_for_timeout(2300)
+    check('no JS errors (pages)', not pg.errors, pg.errors[:2])
+    await ctx.close()
+
 async def updates(b):
     # After a deploy the page and its scripts must come from the same version, even if the browser still holds old
     # scripts in its cache (new styles once ran with the previous app code). No routing here: it turns the cache off.
@@ -491,7 +522,7 @@ async def waive(b):
     check('no fee: row says so, no reminder or Mark paid', await row.locator('text=No fee this month').count() == 1 and await row.locator('[data-act=remind],[data-act=pay]').count() == 0)
     check('no fee: amount to collect drops by the fee', before - await pg.evaluate(owed) == 1000)
     check('no fee: other unpaid months are still owed', await row.locator('text=+1 older month').count() == 1)
-    await row.locator('text=+1 older month').click(); await pg.wait_for_timeout(200)
+    await row.locator('text=+1 older month').click(); await pg.wait_for_timeout(700)
     dues = "[...document.querySelectorAll('[data-act=pay]')].map(x=>x.dataset.m)"
     check('no fee: student page owes November only', await pg.evaluate(dues) == ['2026-11'], await pg.evaluate(dues))
     # on a phone the month and amount stay on one line each, with the buttons underneath (they were once squashed beside them)
@@ -638,7 +669,7 @@ async def old_app_import(b):
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch()
-        for suite in (core, splash, features, resilience, tabbar, makeup, rejoin, history_layout, waive, fee_filters, pay_pop, updates, offline_sw, restore_safety, app_check, csv_safety, old_app_import):
+        for suite in (core, splash, features, resilience, tabbar, makeup, rejoin, history_layout, waive, fee_filters, pay_pop, pages, updates, offline_sw, restore_safety, app_check, csv_safety, old_app_import):
             try: await suite(b)
             except Exception as e: check(f'{suite.__name__} crashed', False, repr(e)[:300])
         await b.close()
