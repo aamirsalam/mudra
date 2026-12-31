@@ -155,7 +155,7 @@ feeStatus(s,m)  = paid | free | notyet | na | waived | overdue | upcoming
 ### Screens
 **Today** (tap to mark, change date to fix past) · **History** (by class: absentees and "not marked";
 by student: calendar, %, unpaid months) · **Students** · **Fees** (Overdue → Due → First fee → Paid;
-To collect / Paid sections; Mark paid, Remind, small undo link) · **Settings** (batches, fee, due day,
+filter by All / To collect / Paid; Mark paid, Remind, small undo link) · **Settings** (batches, fee, due day,
 WhatsApp message, Monthly report + CSV, backup, account; Restore/Erase tucked under *Advanced*). "Load sample data" appears **only in TEST**.
 
 The header shows a gold **TEST** tag in the test environment, so you never confuse it with prod.

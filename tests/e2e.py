@@ -351,6 +351,29 @@ async def rejoin(b):
         check(f'no JS errors (re-join {day})', not pg.errors, pg.errors[:2])
         await ctx.close()
 
+async def fee_filters(b):
+    ctx, pg = await new_page(b, mobile=True); await pg.set_viewport_size({'width': 320, 'height': 700})
+    await pg.clock.install(time='2026-12-31T10:00:00')
+    await signed_in_with_sample(pg); await pg.click('nav >> text=Fees'); await pg.wait_for_timeout(200)
+    num = "k=>+document.querySelector(`[data-act=fee-show][data-id=${k}] .n`).innerText"
+    names = "[...document.querySelectorAll('.fees .list .item [data-act=open-student]:first-child')].map(x=>x.innerText)"
+    allN, dueN, paidN = [await pg.evaluate(num, k) for k in ('all', 'due', 'paid')]
+    check('fee filter: All shows everyone', allN == len(await pg.evaluate(names)) and dueN and paidN, (allN, dueN, paidN))
+    g = await pg.evaluate("({over:document.documentElement.scrollWidth-innerWidth,h:Math.max(...[...document.querySelectorAll('.feeseg button')].map(b=>b.offsetHeight))})")
+    check('fee filter: fits a 320px phone on one line', g['over'] <= 0 and 44 <= g['h'] < 50, g)
+    await pg.click('[data-act=fee-show][data-id=due]')
+    check('fee filter: To collect shows only unpaid', len(await pg.evaluate(names)) == dueN == await pg.locator('.fees [data-act=pay]').count() and await pg.locator('[data-act=pay-undo]').count() == 0)
+    check('fee filter: selected state is announced', await pg.get_attribute('[data-act=fee-show][data-id=due]', 'aria-pressed') == 'true')
+    who = (await pg.evaluate(names))[0]
+    await pg.locator('.fees [data-act=pay]').first.click(); await pg.click('dialog button.primary'); await pg.wait_for_timeout(200)
+    check('fee filter: paying moves the student out and says where', who not in await pg.evaluate(names) and await pg.inner_text('#toast') == f'{who} is now under Paid')
+    await pg.click('[data-act=fee-show][data-id=paid]')
+    check('fee filter: Paid lists them with Undo', who in await pg.evaluate(names) and await pg.evaluate(num, 'paid') == paidN + 1 == await pg.locator('[data-act=pay-undo]').count())
+    await pg.fill('#f-month', '2027-01'); await pg.dispatch_event('#f-month', 'change'); await pg.wait_for_timeout(150)
+    check('fee filter: empty Paid says so', await pg.locator('text=No payments for this month yet.').count() == 1)
+    check('no JS errors (fee filter)', not pg.errors, pg.errors[:2])
+    await ctx.close()
+
 async def waive(b):
     # "No fee this month": a student who missed the whole month, without a fake payment
     ctx, pg = await new_page(b, mobile=True)
@@ -381,6 +404,8 @@ async def waive(b):
     check('no fee: student page owes November only', await pg.evaluate(dues) == ['2026-11'], await pg.evaluate(dues))
     # on a phone the month and amount stay on one line each, with the buttons underneath (they were once squashed beside them)
     await pg.set_viewport_size({'width': 375, 'height': 800})
+    # a wider fallback font (as on some phones and in CI) must not wrap them either
+    await pg.add_style_tag(content='.feerow b,.feerow small{letter-spacing:.06em}')
     g = await pg.evaluate("(()=>{const f=document.querySelector('.feerow'),h=q=>f.querySelector(q).getBoundingClientRect();return {b:h('b').height,s:h('small').height,below:h('.actions').top>=h('small').bottom,over:document.documentElement.scrollWidth-innerWidth}})()")
     check('student fees: readable on a phone', g['b'] < 30 and g['s'] < 30 and g['below'] and g['over'] <= 0, g)
     # a payment can be undone here too
@@ -463,7 +488,7 @@ async def splash(b):
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch()
-        for suite in (core, splash, features, resilience, tabbar, makeup, rejoin, waive, offline_sw, restore_safety):
+        for suite in (core, splash, features, resilience, tabbar, makeup, rejoin, waive, fee_filters, offline_sw, restore_safety):
             try: await suite(b)
             except Exception as e: check(f'{suite.__name__} crashed', False, repr(e)[:300])
         await b.close()
