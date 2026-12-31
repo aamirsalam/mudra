@@ -85,6 +85,9 @@ th{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.04
 .pct{height:6px;background:var(--tile);border-radius:3px;margin-top:4px;overflow:hidden;min-width:60px}.pct i{display:block;height:100%;background:var(--gold)}
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--card)}
 .seg button{border:0;background:none;font:inherit;font-weight:600;padding:10px 16px;min-height:44px;color:var(--muted);cursor:pointer}
+.seg button{transition:background-color .12s,color .12s}
+.seg button:focus-visible{outline:2px solid var(--gold);outline-offset:-3px}
+.seg .n{font-variant-numeric:tabular-nums;font-weight:500;margin-left:2px}
 .seg button.on{background:var(--accent);color:var(--accent-ink)}
 .profile{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
 .profile .av{width:56px;height:56px;font-size:20px}
@@ -147,13 +150,13 @@ dialog{max-height:calc(100dvh - 32px);overflow:auto}
   .tile{min-height:112px;padding:12px 6px}.tile .av{width:44px;height:44px;font-size:16px}
   .item{padding:10px 12px;gap:10px}
   .actions{margin-left:auto}
-  .feerow .actions{width:100%}.feerow .actions .btn{flex:1}
+  .feerow .grow{flex:1 0 auto}.feerow .actions{width:100%}.feerow .actions .btn{flex:1}
   .fees .av{display:none}
   .fees .item{flex-wrap:nowrap}
   .fees .actions{flex-wrap:nowrap}
   .fees .actions .chip{display:none}
   .stats{grid-template-columns:1fr 1fr;gap:8px}.stat{padding:10px 12px}.stat b{font-size:20px}
-  .seg{width:100%}.seg button{flex:1}
+  .seg{width:100%}.seg button{flex:1 1 auto;padding:10px 8px;white-space:nowrap}
   .cal{gap:4px}.cal .d{min-height:42px;font-size:13px}
   .banner{font-size:14px}
 }
@@ -161,7 +164,10 @@ nav[hidden]{display:none!important}
 .item small.late{color:var(--due);font-weight:600}
 .item small.paidmeta{display:flex;gap:4px 14px;flex-wrap:wrap;align-items:center}
 .feerow>.link.u,.paidmeta .link.u{color:var(--muted);font-weight:600}
-.subtle{color:var(--muted);font-size:14px;margin:-4px 2px 12px}
+.subtle{color:var(--muted);font-size:14px}
+.feebar{align-items:flex-end}.feebar .subtle{padding-bottom:12px;white-space:nowrap}
+.moneyrow{margin-bottom:14px;min-height:48px;flex-wrap:nowrap}.moneyrow b{font-weight:600}.moneyrow .amt{font-variant-numeric:tabular-nums}
+.feeseg{margin-bottom:12px}.feenote{text-align:center;padding:20px 0}
 details.more{margin-top:8px}details.more summary{cursor:pointer;list-style:none;font-weight:600;color:var(--accent);padding:10px 0;min-height:44px}
 details.more summary::-webkit-details-marker{display:none}
 details.more summary::after{content:" ›";}details.more[open] summary::after{content:" ⌄";}

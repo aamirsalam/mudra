@@ -28,7 +28,7 @@ const fresh=()=>({version:3,batches:[],students:[],attendance:{},off:{},makeup:{
 
 let state=fresh(), tab='today';
 let today=ymd(new Date()), thisMonth=today.slice(0,7);
-const ui={date:today,batch:null,month:thisMonth,search:'',showArchived:false,lastMode:'UPI',hist:'classes',hBatch:null,hStudent:null};
+const ui={date:today,batch:null,month:thisMonth,search:'',showArchived:false,lastMode:'UPI',feeShow:'all',hist:'classes',hBatch:null,hStudent:null};
 
 /* ---------- cloud data layer (Firebase Auth + Firestore) ----------
    Data lives in Firestore under studios/mudra:
@@ -247,7 +247,7 @@ function viewToday(){
 /* ---------- History ---------- */
 function viewHistory(){
   if(!state.batches.length)return empty('No classes yet','','<button class="btn primary" data-act="batch-new">Create a batch</button>');
-  const seg=`<div class="seg"><button data-act="hist" data-id="classes" class="${ui.hist==='classes'?'on':''}">By class</button><button data-act="hist" data-id="student" class="${ui.hist==='student'?'on':''}">By student</button></div>`;
+  const seg=`<div class="seg"><button data-act="hist" data-id="classes" class="${ui.hist==='classes'?'on':''}" aria-pressed="${ui.hist==='classes'}">By class</button><button data-act="hist" data-id="student" class="${ui.hist==='student'?'on':''}" aria-pressed="${ui.hist==='student'}">By student</button></div>`;
   return ui.hist==='student'?histStudent(seg):histClasses(seg);
 }
 function classDates(bid,m){
@@ -361,10 +361,11 @@ function viewFees(){
   const due=rows.filter(r=>r.st.k==='overdue'||r.st.k==='upcoming').sort((a,b)=>(a.st.k==='overdue'?0:1)-(b.st.k==='overdue'?0:1)||byName(a.s,b.s));
   const paidR=rows.filter(r=>r.st.k==='paid'), later=rows.filter(r=>r.st.k==='notyet'), waived=rows.filter(r=>r.st.k==='waived');
   const paid=paidR.reduce((t,r)=>t+(Number(r.st.p.amount)||0),0), owed=due.reduce((t,r)=>t+Number(r.s.fee),0);
-  let h=`<div class="bar">${monthInput('f-month')}</div>
+  const otherMonths=state.payments.some(p=>(p.date||'').slice(0,7)===m&&p.month!==m&&Number(p.amount)>0);
+  let h=`<div class="bar feebar">${monthInput('f-month')}<span class="subtle">Due on ${dayMonth(dueDate(m))}</span></div>
     <div class="stats"><div class="stat ok"><small>Paid for ${shortMonth(m)}</small><b>${rupee(paid)}</b></div>
-    <div class="stat ${due.some(r=>r.st.k==='overdue')?'due':'up'}"><small>To collect · ${due.length}</small><b>${rupee(owed)}</b></div></div>
-    <p class="subtle">Due on ${fmtDate(dueDate(m))} · <button class="link u" data-act="tab" data-id="reports">Money received in ${shortMonth(m)}: ${rupee(received(m).total)} ›</button></p>`;
+    <div class="stat ${due.some(r=>r.st.k==='overdue')?'due':'up'}"><small>To collect</small><b>${rupee(owed)}</b></div></div>
+    <button class="item compact moneyrow" data-act="tab" data-id="reports"><span class="grow"><b>Money received in ${shortMonth(m)}</b>${otherMonths?'<small>Includes fees for other months</small>':''}</span><b class="amt">${rupee(received(m).total)}</b><span class="chev" aria-hidden="true">›</span></button>`;
   if(!rows.length)return '<div class="fees">'+h+empty('No fees for this month','','')+'</div>';
   const row=({s,st,earlier})=>{
     const isDue=st.k==='overdue'||st.k==='upcoming';
@@ -375,7 +376,13 @@ function viewFees(){
     return `<div class="item${isDue?'':' compact'}"><span class="av">${esc(initials(s.name))}</span><span class="grow"><button class="link" data-act="open-student" data-id="${esc(s.id)}">${esc(s.name)}</button>${sub}${earlier?`<button class="link u" data-act="open-student" data-id="${esc(s.id)}">+ ${earlier} earlier month${earlier>1?'s':''} unpaid</button>`:''}</span><span class="actions">${right}</span></div>`;
   };
   const sect=(t,a)=>a.length?`<div class="sect">${t} (${a.length})</div><div class="list">${a.map(row).join('')}</div>`:'';
-  return '<div class="fees">'+h+(due.length?'':`<p class="hint" style="text-align:center">${waived.length?'Nothing left to collect for this month.':'🎉 Everyone has paid for this month.'}</p>`)+sect('To collect',due)+sect('Paid',paidR)+sect('No fee',waived)+sect('First fee next month',later)+'</div>';
+  const show=ui.feeShow, list=a=>`<div class="list">${a.map(row).join('')}</div>`, note=t=>`<p class="hint feenote">${t}</p>`;
+  h+=`<div class="seg feeseg" role="group" aria-label="Show students">${[['all','All',rows],['due','To collect',due],['paid','Paid',paidR]].map(([k,t,a])=>`<button data-act="fee-show" data-id="${k}" class="${show===k?'on':''}" aria-pressed="${show===k}">${t} <span class="n">${a.length}</span></button>`).join('')}</div>`;
+  const none=due.length?'':note(waived.length||later.length||!paidR.length?'Nothing left to collect for this month.':'🎉 Everyone has paid for this month.');
+  if(show==='due')h+=none||list(due);
+  else if(show==='paid')h+=paidR.length?list(paidR):note('No payments for this month yet.');
+  else h+=none+sect('To collect',due)+sect('Paid',paidR)+sect('No fee',waived)+sect('First fee next month',later);
+  return '<div class="fees">'+h+'</div>';
 }
 
 /* ---------- Reports ---------- */
@@ -564,7 +571,7 @@ function payForm(sid,m){
     <label class="field"><span>Mode</span><select name="mode">${['UPI','Cash','Bank transfer','Other'].map(x=>`<option${x===ui.lastMode?' selected':''}>${x}</option>`).join('')}</select></label>
     ${waNumber(s.phone)?`<label class="check"><input type="checkbox" name="receipt"> Send receipt on WhatsApp</label>`:''}
     <div class="dlg-actions">${cancelBtns('Save payment')}</div>`,
-  fd=>{ui.lastMode=fd.get('mode');const p={id:uid(),studentId:sid,month:m,amount:Number(fd.get('amount')),date:fd.get('date'),mode:fd.get('mode')};state.payments.push(p);toast('Payment saved');
+  fd=>{ui.lastMode=fd.get('mode');const p={id:uid(),studentId:sid,month:m,amount:Number(fd.get('amount')),date:fd.get('date'),mode:fd.get('mode')};state.payments.push(p);toast(tab==='fees'?s.name+' is now under Paid':'Payment saved');
     if(fd.get('receipt'))sendReceipt(s,p)});
 }
 
@@ -672,6 +679,7 @@ const ACT={
   pay:(id,el)=>payForm(id,el.dataset.m||ui.month),
   receipt:id=>{const p=state.payments.find(x=>x.id===id),s=p&&studentById(p.studentId);if(s)sendReceipt(s,p)},
   'pay-undo':id=>{if(!confirm('Remove this payment?'))return;state.payments=state.payments.filter(p=>p.id!==id);save();render()},
+  'fee-show':id=>{ui.feeShow=id;render();document.querySelector(`[data-act=fee-show][data-id=${id}]`)?.focus({preventScroll:true})},
   waive:(id,el)=>{const s=studentById(id),m=el.dataset.m;s.waived=[...new Set([...(s.waived||[]),m])].sort();save();render();toast(`No fee for ${s.name} in ${monthLabel(m)}`)},
   unwaive:(id,el)=>{const s=studentById(id);s.waived=(s.waived||[]).filter(x=>x!==el.dataset.m);if(!s.waived.length)delete s.waived;save();render()},
   remind:(id,el)=>{
