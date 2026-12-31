@@ -172,7 +172,7 @@ dialog{max-height:calc(100dvh - 32px);overflow:auto}
   .navpill{top:6px;bottom:6px;height:auto;border-radius:26px;background:color-mix(in srgb,var(--accent) 15%,transparent);
     box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 22%,transparent),inset 0 1px 0 rgba(255,255,255,.28),0 4px 14px color-mix(in srgb,var(--accent) 18%,transparent)}
   .navpill.drag{transition:none;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 35%,transparent),inset 0 1px 0 rgba(255,255,255,.35),0 8px 22px color-mix(in srgb,var(--accent) 28%,transparent)}
-  body.paged header{display:none}body.paged main{padding-top:max(8px,env(safe-area-inset-top))}
+  .paged>header{display:none}.paged>main{padding-top:max(8px,env(safe-area-inset-top))}
   nav svg{display:block}
   main{padding:12px var(--pad) calc(100px + env(safe-area-inset-bottom))}
   #toast{bottom:calc(96px + env(safe-area-inset-bottom))}
