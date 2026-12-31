@@ -108,7 +108,7 @@ Protection comes from the auth + rules.
 access/allowlist                          { emails: ["someone@gmail.com", ...] }   ← console only
 studios/mudra                             { defaultFee, dueDay, waTemplate, receiptTemplate, lastBackup }
 studios/mudra/batches/{id}                { name, days:[0-6], time }               0 = Sunday
-studios/mudra/students/{id}               { name, phone, batchId, fee, joined, notes, active, left?, breaks?:[{from,to}], prevBatches?:[{batchId,until}] }
+studios/mudra/students/{id}               { name, phone, batchId, fee, joined, notes, active, left?, breaks?:[{from,to}], waived?:['YYYY-MM'], prevBatches?:[{batchId,until}] }
 studios/mudra/payments/{id}               { studentId, month:'YYYY-MM', amount, date, mode }
 studios/mudra/attendance/{date|batchId}   { date, batchId, present:[studentId,...] }  or  { off:true, reason }  (no-class day)
 ```
@@ -148,13 +148,13 @@ dueDate(m)      = m-15  (dueDay configurable)
 firstMonth(s)   = joined <= dueDate(joinMonth) ? joinMonth : joinMonth + 1
 billable(s,m)   = fee > 0 && m >= firstMonth(s) && !wasAway(s,m) && (active || m <= left month)
 wasAway(s,m)    = after the month she left, before firstMonth(re-join date)   // from `breaks`
-feeStatus(s,m)  = paid | free | notyet | na | overdue | upcoming
+feeStatus(s,m)  = paid | free | notyet | na | waived | overdue | upcoming
+                  // waived = "No fee this month" (`waived` months); no payment is recorded, and Undo reverses it
 ```
 
 ### Screens
 **Today** (tap to mark, change date to fix past) · **History** (by class: absentees and "not marked";
-by student: calendar, %, unpaid months) · **Students** · **Fees** (Overdue → Due → First fee → Paid;
-To collect / Paid sections; Mark paid, Remind, small undo link) · **Settings** (batches, fee, due day,
+by student: calendar, %, unpaid months) · **Students** · **Fees** (filter by All, A to Z / To collect / Paid; Mark paid, Remind, small undo link) · **Settings** (batches, fee, due day,
 WhatsApp message, Monthly report + CSV, backup, account; Restore/Erase tucked under *Advanced*). "Load sample data" appears **only in TEST**.
 
 The header shows a gold **TEST** tag in the test environment, so you never confuse it with prod.
