@@ -2,3 +2,4 @@ public/config.js
 .firebase/
 *.log
 __pycache__/
+public/demo-data.js

@@ -6,6 +6,7 @@ import {initializeFirestore,persistentLocalCache,persistentMultipleTabManager,do
 window.__booted=true;
 const ENV=window.MUDRA_ENV||null;
 const IS_PROD=!ENV||ENV.name==='prod';
+const CAN_DEMO=!IS_PROD&&ENV.name==='test'&&ENV.firebase.projectId==='mudra-925e7';   // the TEST project and nothing else
 /* ---------- constants & helpers ---------- */
 const STUDIO='Mudra';
 const DEFAULT_MSG="Namaste! A gentle reminder that {name}'s fee of {amount} for {month} at Mudra is due on {due}. Thank you!";
@@ -232,7 +233,7 @@ const rosterOn=(bid,d)=>state.students.filter(s=>batchOn(s,d)===bid&&(!s.joined|
 
 /* ---------- Today ---------- */
 function viewToday(){
-  if(!state.batches.length)return empty('Start by creating a batch','Batches are your class groups, e.g. “Beginners — Mon &amp; Thu, 5 pm”.',`<button class="btn primary" data-act="batch-new">Create a batch</button>${IS_PROD?'':'<p class="hint" style="margin-top:14px">Just exploring? <a href="#" data-act="demo">Load sample data</a></p>'}`);
+  if(!state.batches.length)return empty('Start by creating a batch','Batches are your class groups, e.g. “Beginners — Mon &amp; Thu, 5 pm”.',`<button class="btn primary" data-act="batch-new">Create a batch</button>${!CAN_DEMO?'':'<p class="hint" style="margin-top:14px">Just exploring? <a href="#" data-act="demo">Load demo data</a></p>'}`);
   if(!batchById(ui.batch))ui.batch=defaultBatch(ui.date);
   const b=batchById(ui.batch), key=ui.date+'|'+b.id, rec=state.attendance[key], present=new Set(rec||[]);
   const wd=parse(ui.date).getDay(), scheduled=b.days.includes(wd);
@@ -456,7 +457,7 @@ function viewSettings(){
   <div class="card"><h2>Account</h2><div class="rowline"><span class="grow" style="min-width:0;overflow-wrap:anywhere">${esc(user&&user.email||'')}${IS_PROD?'':` <span class="pill">${esc(ENV.name)}</span>`}</span><button class="btn sm" data-act="signout">Sign out</button></div>
     ${navigator.onLine?'':'<p class="hint" style="margin:10px 0 0">Offline. Changes will sync later.</p>'}
     <details class="adv"><summary>Advanced</summary>
-      <div class="row"><label class="btn sm">Restore from backup<input type="file" id="import-file" accept=".json,application/json" hidden></label>${state.students.length||IS_PROD?'':'<button class="btn sm" data-act="demo">Load sample data</button>'}<button class="btn sm danger" data-act="wipe">Erase all data</button></div>
+      <div class="row"><label class="btn sm">Restore from backup<input type="file" id="import-file" accept=".json,application/json" hidden></label>${CAN_DEMO?'<button class="btn sm" data-act="demo">Load demo data</button>':''}<button class="btn sm danger" data-act="wipe">Erase all data</button></div>
       <p class="hint" style="margin-top:8px">Restoring a backup replaces everything on all devices.</p></details></div>`;
 }
 
@@ -764,24 +765,14 @@ function download(name,text,type){const a=document.createElement('a');a.href=URL
 const cell=v=>{v=String(v??'');return /^[=+\-@\t\r]/.test(v)&&!/^[+-]?[\d\s.]+$/.test(v)?"'"+v:v};
 const csv=rows=>'﻿'+rows.map(r=>r.map(v=>{v=cell(v);return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v}).join(',')).join('\r\n');
 
-/* ---------- sample data ---------- */
-function loadDemo(){
-  const b1={id:uid(),name:'Beginners',days:[1,4],time:'5:00 – 6:00 pm'}, b2={id:uid(),name:'Seniors',days:[3,6],time:'6:00 – 7:30 pm'};
-  const start=addMonth(thisMonth,-3)+'-01';
-  const mk=(name,b,phone,joined)=>({id:uid(),name,phone,batchId:b.id,fee:1000,joined:joined||start,notes:'',active:true});
-  const st=[mk('Ananya Rao',b1,'9876500001'),mk('Diya Menon',b1,'9876500002'),mk('Ishita Reddy',b1,''),mk('Kavya Nair',b1,'9876500004'),mk('Meera Pillai',b1,'9876500005'),
-    mk('Sneha Varma',b2,'9876500006'),mk('Lakshmi Iyer',b2,'9876500007'),mk('Priya Krishnan',b2,''),mk('Tara Joshi',b2,'9876500009',thisMonth+'-'+pad(Math.min(20,parse(today).getDate())))];
-  state.batches=[b1,b2];state.students=st;state.attendance={};state.off={};state.makeup={};state.payments=[];
-  let skipped=false;
-  const days=[];for(let d=parse(addMonth(thisMonth,-2)+'-01');ymd(d)<=today;d.setDate(d.getDate()+1))days.push(new Date(d));
-  days.reverse().forEach(d=>{const s=ymd(d);[b1,b2].forEach(b=>{if(!b.days.includes(d.getDay()))return;
-    if(b===b2&&!skipped&&s<today){skipped=true;return}
-    state.attendance[s+'|'+b.id]=st.filter(x=>x.batchId===b.id&&x.joined<=s&&Math.random()<.85).map(x=>x.id)})});
-  st.forEach((s,i)=>{for(let m=firstMonth(s);m<=thisMonth;m=addMonth(m,1)){
-    if(i===3&&m>=addMonth(thisMonth,-1))continue;
-    if(m===thisMonth&&i%3===0)continue;
-    state.payments.push({id:uid(),studentId:s.id,month:m,amount:s.fee,date:m+'-'+pad(5+i%8),mode:i%2?'Cash':'UPI'})}});
-  ui.batch=null;ui.hStudent=null;save();render();toast('Sample data loaded');
+/* ---------- demo data (TEST only) ----------
+   The data is not in this file: tools/build.sh adds demo-data.js to the TEST build and never to PROD. */
+async function loadDemo(){
+  if(!CAN_DEMO||(state.students.length&&!confirm('Replace everything on TEST with demo data?')))return;
+  let m;try{m=await import('./demo-data.js?v=__BUILD__')}catch(e){console.error(e);toast('Demo data is not in this build');return}
+  if(phase!=='ready')return;
+  Object.assign(state,m.demoData(today));
+  ui.batch=null;ui.hStudent=null;save();render();toast('Demo data loaded');
 }
 
 /* ---------- actions ---------- */
@@ -907,7 +898,7 @@ const ACT={
     download('mudra-payments.csv',csv(out),'text/csv');
   },
   backup:()=>{state.lastBackup=new Date().toISOString();save();download(`mudra-backup-${today}.json`,JSON.stringify(state,null,1),'application/json');render();toast('Backup downloaded — move it to OneDrive')},
-  demo:()=>{if(IS_PROD)return;if(state.students.length&&!confirm('Replace current data with sample data?'))return;loadDemo()},
+  demo:()=>loadDemo(),
   wipe:()=>{if(!confirm('Erase ALL students, attendance and payments from your account (on every device)?'))return;if(prompt('Type ERASE to confirm')!=='ERASE')return;state=fresh();ui.batch=null;save();render();toast('All data erased')},
 };
 
@@ -930,6 +921,7 @@ document.addEventListener('change',e=>{
   else if(t.id==='import-file'&&t.files[0]){
     const r=new FileReader();
     r.onload=()=>{try{const d=sanitizeBackup(JSON.parse(r.result),fresh());
+      if(IS_PROD&&d.students.some(x=>x.id.startsWith('demo-'))){toast('That backup is demo data from TEST');return}
       if(!confirm(`Restore backup with ${d.students.length} students? This replaces ALL current data on every device.`))return;
       state=d;ui.batch=null;ui.hStudent=null;save();render();toast('Backup restored')}catch(_){toast('That file is not a valid backup')}};
     r.readAsText(t.files[0]);t.value='';
