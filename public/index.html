@@ -173,7 +173,7 @@ details.more{margin-top:8px}details.more summary{cursor:pointer;list-style:none;
 details.more summary::-webkit-details-marker{display:none}
 details.more summary::after{content:" ›";}details.more[open] summary::after{content:" ⌄";}
 .field.month{min-width:190px;flex:0 1 220px}
-.bar input,.bar select{height:46px}.bar select{text-overflow:ellipsis}
+.bar input,.bar select,.bar>.btn{height:46px}.bar input[type=date],.bar input[type=month]{display:flex;align-items:center}.bar select{text-overflow:ellipsis}
 @media (max-width:640px){.bar>.field.month{min-width:0;flex:0 0 176px}.bar>.field.grow{flex:1 1 170px}}
 .sect{font-size:13px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;margin:18px 2px 8px}
 .sect:first-of-type{margin-top:6px}
