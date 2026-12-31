@@ -155,7 +155,7 @@ feeStatus(s,m)  = paid | free | notyet | na | waived | overdue | upcoming
 
 ### Screens
 **Today** (tap to mark, change date to fix past) · **History** (by class: absentees and "not marked";
-by student: calendar, %, unpaid months) · **Students** · **Fees** (filter by All, A to Z / To collect / Paid; Mark paid, Remind, small undo link) · **Settings** (batches, fee, due day,
+by student: calendar, %, unpaid months) · **Students** · **Fees** (filter by All, A to Z / To collect / Paid; Mark paid, Remind, ⋮ for No fee this month, receipt and undo) · **Settings** (batches, fee, due day,
 WhatsApp message, Monthly report + CSV, backup, account; Restore/Erase tucked under *Advanced*). "Load sample data" appears **only in TEST**.
 
 The header shows a gold **TEST** tag in the test environment, so you never confuse it with prod.
@@ -298,3 +298,7 @@ If sign-in ever breaks after a Firebase SDK upgrade, check the browser console f
 - Automatic WhatsApp sending (paid Business API)
 - Per-class or term billing
 - Roles (e.g. a read-only helper account)
+
+## Look and motion
+Plain rows with dividers, the month as a heading (Ramaraja, self-hosted, licence in `public/ramaraja-OFL.txt`), and a bell per class day
+that fills with attendance. Motion only explains a change (a payment, a month step, a tab switch) and is off with reduced motion.

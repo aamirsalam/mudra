@@ -194,10 +194,11 @@ function overdueMonths(s,upto){
 }
 const waiveLink=(s,m)=>`<button class="link u" data-act="waive" data-id="${esc(s.id)}" data-m="${esc(m)}">No fee this month</button>`;
 const unwaiveLink=(s,m)=>`<button class="link u" data-act="unwaive" data-id="${esc(s.id)}" data-m="${esc(m)}">Undo</button>`;
-const paidMeta=(s,p)=>`<small class="okt paidmeta"><span>${rupee(p.amount)} · ${esc(p.mode)} · ${dayMonth(p.date)}</span>${waNumber(s.phone)?`<button class="link u" data-act="receipt" data-id="${esc(p.id)}">Send receipt</button>`:''}<button class="link u" data-act="pay-undo" data-id="${esc(p.id)}">Undo</button></small>`;
+const paidText=p=>`${rupee(p.amount)} ${p.mode==='UPI'?'UPI ':p.mode&&p.mode!=='Other'?esc(p.mode.toLowerCase())+' ':''}on ${dayMonth(p.date)}`;
+const paidMeta=(s,p)=>`<small class="paidmeta"><span>${paidText(p)}</span>${waNumber(s.phone)?`<button class="link u" data-act="receipt" data-id="${esc(p.id)}">Send receipt</button>`:''}<button class="link u" data-act="pay-undo" data-id="${esc(p.id)}">Undo</button></small>`;
 function feeChip(st){return{
   waived:'<span class="chip none">Waived</span>',
-  paid:'<span class="chip ok">Paid</span>',free:'<span class="chip none">No fee</span>',na:'<span class="chip none">—</span>',
+  paid:'<span class="chip ok"><svg viewBox="0 0 16 16" aria-hidden="true"><path pathLength="1" d="m3 8.500 3.500 3.500L13 4.500"/></svg>Paid</span>',free:'<span class="chip none">No fee</span>',na:'<span class="chip none">—</span>',
   notyet:`<span class="chip none">First fee ${st.f?shortMonth(st.f):''}</span>`,
   overdue:'<span class="chip due">Overdue</span>',upcoming:`<span class="chip up">Due ${st.due?dayMonth(st.due):''}</span>`}[st.k]}
 const waNumber=p=>{let n=(p||'').replace(/\D/g,'').replace(/^0+/,'');if(n.length===10)n='91'+n;return n.length>=11?n:''};
@@ -215,7 +216,14 @@ function backupBanner(){
   if(lb&&days<30)return'';
   return `<div class="banner"><span class="grow">${lb?`Last backup was ${days} days ago.`:'No backup yet.'} Your data is in the cloud, but an occasional backup file is a good extra safety copy.</span><button class="btn sm" data-act="backup">Back up now</button></div>`;
 }
-const monthInput=id=>`<label class="field month"><span>Month</span><input type="month" id="${id}" value="${ui.month}" max="${addMonth(thisMonth,1)}"></label>`;
+const stepIcon=d=>`<svg viewBox="0 0 20 20" aria-hidden="true"><path d="${d<0?'M12.5 4 6.5 10l6 6':'m7.5 4 6 6-6 6'}"/></svg>`;
+// the month as a heading: tap it for the picker (a see-through month input lies on top), or step with the arrows
+const monthInput=id=>{const max=addMonth(thisMonth,1),step=(d,t)=>{const x=addMonth(ui.month,d);return `<button class="icon" data-act="month" data-id="${esc(x)}" data-dir="${d}" aria-label="${t} month"${x>max?' disabled':''}>${stepIcon(d)}</button>`};
+  return `<div class="mhead"><label><h2>${monthLabel(ui.month)}</h2><input type="month" id="${id}" aria-label="Month" value="${esc(ui.month)}" max="${max}"></label><span class="steps">${step(-1,'Previous')}${step(1,'Next')}</span></div>`};
+// a class day as an ankle bell that fills with attendance
+const bellPath=p=>{if(p<=0)return'';if(p>=1)return'M2 14a12 12 0 1 0 24 0a12 12 0 1 0-24 0z';const y=26-24*p,dx=Math.sqrt(144-(y-14)*(y-14));return`M${(14-dx).toFixed(2)} ${y.toFixed(2)}A12 12 0 ${p>.5?1:0} 0 ${(14+dx).toFixed(2)} ${y.toFixed(2)}z`};
+const bell=(d,k,p)=>`<button class="bell ${k}" tabindex="-1" data-act="open-class" data-id="${esc(d)}"><svg viewBox="0 0 28 28"><path d="${bellPath(p)}"/><circle cx="14" cy="14" r="12"/></svg>${+d.slice(8)}</button>`;
+const moreBtn=s=>`<button class="icon more" data-act="fee-menu" data-id="${esc(s.id)}" aria-label="More for ${esc(s.name)}"><svg viewBox="0 0 18 18" aria-hidden="true"><circle cx="9" cy="3.500" r="1.700"/><circle cx="9" cy="9" r="1.700"/><circle cx="9" cy="14.500" r="1.700"/></svg></button>`;
 // which batch a student was in on date d (prevBatches records moves: [{batchId, until}])
 const batchOn=(s,d)=>{for(const p of (s.prevBatches||[]))if(d<p.until)return p.batchId;return s.batchId};
 const mkOf=(k,sid)=>(state.makeup[k]||{})[sid];
@@ -261,30 +269,32 @@ function histClasses(seg){
   if(!batchById(ui.hBatch))ui.hBatch=batchById(ui.batch)?ui.batch:state.batches[0].id;
   const bid=ui.hBatch, dates=classDates(bid,ui.month);
   let held=0,sum=0,unmarked=0;
+  const bells=[];
   const items=dates.map(d=>{
-    const rec=state.attendance[d+'|'+bid], label=parse(d).toLocaleDateString('en-IN',{weekday:'short',day:'numeric',month:'short'});
-    if(state.off[d+'|'+bid])return `<button class="item compact" data-act="open-class" data-id="${esc(d)}"><span class="grow"><b>${label}</b><small>${esc(state.off[d+'|'+bid])}</small></span><span class="chip none">No class</span><span class="chev">›</span></button>`;
-    if(!rec){unmarked++;return `<button class="item" data-act="open-class" data-id="${esc(d)}"><span class="grow"><b>${label}</b></span><span class="chip up">Not marked</span><span class="chev">›</span></button>`}
+    const rec=state.attendance[d+'|'+bid], off=state.off[d+'|'+bid];
+    const line=(tx,cls,ct)=>`<button class="item drow" data-act="open-class" data-id="${esc(d)}"><span class="dn"><b>${+d.slice(8)}</b>${parse(d).toLocaleDateString('en-IN',{weekday:'short'})}</span><span class="tx${cls}">${tx}</span><span class="ct">${ct}</span></button>`;
+    if(off){bells.unshift(bell(d,'hol',0));return line('No class, '+esc(off.toLowerCase()),'','')}
+    if(!rec){unmarked++;bells.unshift(bell(d,'nm',0));return line('Mark attendance',' todo','')}
     const p=new Set(rec), roster=rosterOn(bid,d);
     rec.forEach(id=>{if(!roster.some(s=>s.id===id)){const s=studentById(id);if(s)roster.push(s)}});
-    const absent=roster.filter(s=>!p.has(s.id)).sort(byName);
-    held++;if(roster.length)sum+=(roster.length-absent.length)/roster.length;
+    const absent=roster.filter(s=>!p.has(s.id)).sort(byName), here=roster.length-absent.length, share=roster.length?here/roster.length:0;
+    held++;sum+=share;bells.unshift(bell(d,'',share));
     const mks=Object.entries(state.makeup[d+'|'+bid]||{}).map(([sid,v])=>{const x=studentById(sid);return x?`${esc(x.name)} (came ${dayMonth(v.on)})`:''}).filter(Boolean);
-    return `<button class="item" data-act="open-class" data-id="${esc(d)}"><span class="grow"><b>${label}</b>${absent.length?`<small>Absent: ${absent.map(s=>esc(s.name)).join(', ')}</small>`:''}${mks.length?`<small>Make-up: ${mks.join(', ')}</small>`:''}</span><span class="chip ${absent.length?'none':'ok'}">${roster.length-absent.length} / ${roster.length} present</span><span class="chev">›</span></button>`;
+    return line([absent.length?'Absent: '+absent.map(s=>esc(s.name)).join(', '):'',mks.length?'Make-up: '+mks.join(', '):''].filter(Boolean).join('<br>'),'',`${here} of ${roster.length}`);
   });
-  let h=`<div class="bar">${seg}<label class="field grow"><span>Batch</span><select id="h-batch">${state.batches.map(b=>`<option value="${esc(b.id)}"${b.id===bid?' selected':''}>${esc(b.name)}</option>`).join('')}</select></label>${monthInput('h-month')}</div>
-    <div class="stats"><div class="stat"><small>Classes held</small><b>${held}</b></div><div class="stat ok"><small>Average attendance</small><b>${held?Math.round(sum/held*100)+'%':'—'}</b></div>${unmarked?`<div class="stat up"><small>Not marked</small><b>${unmarked}</b></div>`:''}</div>`;
+  let h=`${monthInput('h-month')}${seg}<select class="pick" id="h-batch" aria-label="Batch">${state.batches.map(b=>`<option value="${esc(b.id)}"${b.id===bid?' selected':''}>${esc(b.name)}</option>`).join('')}</select>`;
+  if(items.length)h+=`<div class="bells" aria-hidden="true">${bells.join('')}</div><p class="sum">${[held?`<b>${held}</b> class${held===1?'':'es'}, <b>${Math.round(sum/held*100)}%</b> attendance`:'',unmarked?`<span class="todo">${unmarked} not marked</span>`:''].filter(Boolean).join(', ')}</p><div class="rule"></div>`;
   return h+(items.length?'<div class="list">'+items.join('')+'</div>':empty('No classes this month','',''));
 }
 function histStudent(seg){
   const all=[...state.students].sort(byName);
-  const bar=sel=>`<div class="bar">${seg}${sel||''}${monthInput('h-month')}</div>`;
+  const bar=sel=>monthInput('h-month')+seg+(sel||'');
   if(!all.length)return bar()+empty('No students yet','','<button class="btn primary" data-act="student-new">Add a student</button>');
   if(!studentById(ui.hStudent))ui.hStudent=(all.find(s=>s.active)||all[0]).id;
   const s=studentById(ui.hStudent), b=batchById(s.batchId), m=ui.month;
   const opts=g=>g.map(x=>`<option value="${esc(x.id)}"${x.id===s.id?' selected':''}>${esc(x.name)}</option>`).join('');
   const arch=all.filter(x=>!x.active);
-  const sel=`<label class="field grow"><span>Student</span><select id="h-student">${opts(all.filter(x=>x.active))}${arch.length?`<optgroup label="Left">${opts(arch)}</optgroup>`:''}</select></label>`;
+  const sel=`<div class="rowline"><select class="pick" id="h-student" aria-label="Student">${opts(all.filter(x=>x.active))}${arch.length?`<optgroup label="Left">${opts(arch)}</optgroup>`:''}</select>${s.active?'':'<span class="pill">left</span>'}<button class="btn sm text" style="margin-left:auto" data-act="student-edit" data-id="${esc(s.id)}">Edit</button></div>`;
   const ended=d=>(s.joined&&d<s.joined)||d>today||(!s.active&&s.left&&d>=s.left);
 
   // calendar
@@ -312,7 +322,7 @@ function histStudent(seg){
   // fees
   const st=feeStatus(s,m), over=overdueMonths(s,thisMonth);
   const curSt=feeStatus(s,thisMonth);
-  const feeRow=(mm,late)=>`<div class="item feerow"><span class="grow"><b>${monthLabel(mm)}</b><small${late?' class="late"':''}>${rupee(s.fee)} · ${late?'overdue':'due '+dayMonth(dueDate(mm))}</small></span>${waiveLink(s,mm)}<span class="actions">${waNumber(s.phone)?`<button class="btn sm" data-act="remind" data-id="${esc(s.id)}" data-m="${esc(mm)}">Remind</button>`:''}<button class="btn primary sm" data-act="pay" data-id="${esc(s.id)}" data-m="${esc(mm)}">Mark paid</button></span></div>`;
+  const feeRow=(mm,late)=>`<div class="item feerow"><span class="grow"><b>${monthLabel(mm)}</b><small${late?' class="late"':''}>${rupee(s.fee)} ${late?'overdue':'due '+dayMonth(dueDate(mm))}</small></span>${waiveLink(s,mm)}<span class="actions">${waNumber(s.phone)?`<button class="btn sm" data-act="remind" data-id="${esc(s.id)}" data-m="${esc(mm)}">Remind</button>`:''}<button class="btn line sm" data-act="pay" data-id="${esc(s.id)}" data-m="${esc(mm)}">Mark paid</button></span></div>`;
   const pays=state.payments.filter(p=>p.studentId===s.id).sort((a,b)=>b.month.localeCompare(a.month)).slice(0,6);
   const fees=[];
   over.forEach(mm=>fees.push(feeRow(mm,true)));
@@ -320,14 +330,10 @@ function histStudent(seg){
   const waived=(s.waived||[]).filter(mm=>feeStatus(s,mm).k==='waived').sort().reverse().slice(0,6);
   const fNote=curSt.k==='notyet'?`<p class="hint">First fee due on ${fmtDate(dueDate(curSt.f))}.</p>`:'';
 
-  return bar(sel)+`<div class="card"><div class="profile"><span class="av">${esc(initials(s.name))}</span><div class="grow"><div class="rowline"><b style="font-size:18px">${esc(s.name)}</b>${s.active?'':'<span class="pill">left</span>'}<button class="btn sm" style="margin-left:auto" data-act="student-edit" data-id="${esc(s.id)}">Edit</button></div>
-      <small>${esc(b?b.name:'No batch')}</small>${s.phone?`<small>${esc(s.phone)}</small>`:''}${s.notes?`<small>${esc(s.notes)}</small>`:''}</div></div></div>
-    <div class="stats"><div class="stat ok"><small>Attended in ${shortMonth(m)}</small><b>${att} / ${att+miss}</b></div>
-      <div class="stat"><small>Since joining</small><b>${oH?Math.round(oA/oH*100)+'%':'—'}</b></div>
-</div>
-    <div class="card"><h2>Attendance — ${monthLabel(m)}</h2>
-      <div class="cal">${['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(x=>`<div class="h">${x}</div>`).join('')}${cells.join('')}</div>
-      <div class="legend"><span class="la">Attended (${att})${cells.some(c=>c.includes('<i>M</i>'))?' · M = make-up':''}</span><span class="lm">Missed (${miss})</span>${hol?`<span class="lh">No class (${hol})</span>`:''}${nm?`<span class="ln">Class day, not marked (${nm})</span>`:''}</div></div>
+  return bar(sel)+`<p class="sum" style="margin-bottom:4px">${[esc(b?b.name:'No batch'),esc(s.phone||''),esc(s.notes||'')].filter(Boolean).join('<br>')}</p>
+    <p class="sum">${att+miss?`<b>${att} of ${att+miss}</b> in ${shortMonth(m).slice(0,3)}`:''}${oH?`${att+miss?', ':''}<b>${Math.round(oA/oH*100)}%</b> since joining`:''}</p>
+    <div class="cal" style="margin-bottom:18px">${['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(x=>`<div class="h">${x}</div>`).join('')}${cells.join('')}</div>
+    ${cells.some(c=>c.includes('<i>M</i>'))?'<p class="hint">M = make-up</p>':''}
     <div class="card"><h2>Fees</h2>${fNote}${fees.length?'<div class="list">'+fees.join('')+'</div>':(Number(s.fee)>0&&curSt.k!=='notyet'?`<p class="hint">${waived.length?'No fees due.':'All fees paid.'}</p>`:'')}
       ${pays.length?`<h3>Recent payments</h3><div class="list">${pays.map(p=>`<div class="item compact"><span class="grow"><b>${monthLabel(p.month)}</b>${paidMeta(s,p)}</span></div>`).join('')}</div>`:''}
       ${waived.length?`<h3>No fee</h3><div class="list">${waived.map(mm=>`<div class="item compact"><span class="grow"><b>${monthLabel(mm)}</b><small class="paidmeta"><span>No fee this month</span>${unwaiveLink(s,mm)}</small></span></div>`).join('')}</div>`:''}</div>`;
@@ -335,11 +341,11 @@ function histStudent(seg){
 
 /* ---------- Students ---------- */
 function viewStudents(){
-  let h=`<div class="bar"><input class="grow" id="s-search" type="search" value="${esc(ui.search)}" placeholder="🔍  Search students" aria-label="Search students" style="flex:1 1 180px">
+  let h=`<div class="bar"><input class="grow" id="s-search" type="search" value="${esc(ui.search)}" placeholder="Search" aria-label="Search students" style="flex:1 1 180px">
     <button class="btn primary" data-act="student-new">+ Add student</button></div>`;
   const cur=state.students.filter(s=>s.active);
   if(cur.length){
-    h+=`<p class="sub" style="margin:2px 2px 10px"><b style="color:var(--ink)">${cur.length} student${cur.length===1?'':'s'}</b></p>`;
+    h+=`<p class="sum" style="margin-bottom:8px"><b>${cur.length} student${cur.length===1?'':'s'}</b></p><div class="rule"></div>`;
   }
   return h+`<div id="s-list">${studentListHtml()}</div>`;
 }
@@ -348,7 +354,7 @@ function studentListHtml(){
   const list=state.students.filter(s=>(ui.showArchived||s.active)&&(!q||s.name.toLowerCase().includes(q)||(s.phone||'').includes(q))).sort(byName);
   let h='';
   if(!list.length)h+=empty(q?'No matches':'No students yet','','');
-  else h+='<div class="list">'+list.map(s=>{const b=batchById(s.batchId),o=s.active?overdueMonths(s,thisMonth).length:0;return `<button class="item" data-act="open-student" data-id="${esc(s.id)}"><span class="av">${esc(initials(s.name))}</span><span class="grow"><b>${esc(s.name)}</b>${s.active?'':' <span class="pill">left</span>'}<small>${esc(b?b.name:'No batch')}</small></span>${o?`<span class="chip due">Fee due</span>`:''}<span class="chev">›</span></button>`}).join('')+'</div>';
+  else h+='<div class="list">'+list.map(s=>{const b=batchById(s.batchId),o=s.active?overdueMonths(s,thisMonth).length:0;return `<button class="item" data-act="open-student" data-id="${esc(s.id)}"><span class="grow"><b>${esc(s.name)}</b>${s.active?'':' <span class="pill">left</span>'}<small>${esc(b?b.name:'No batch')}</small></span>${o?`<span class="chip due">Fee due</span>`:''}</button>`}).join('')+'</div>';
   if(arch)h+=`<p style="text-align:center;margin-top:16px"><button class="link u" data-act="toggle-arch">${ui.showArchived?'Hide':'Show'} past students (${arch})</button></p>`;
   return h;
 }
@@ -362,26 +368,25 @@ function viewFees(){
   const due=rows.filter(r=>r.st.k==='overdue'||r.st.k==='upcoming').sort((a,b)=>(a.st.k==='overdue'?0:1)-(b.st.k==='overdue'?0:1)||byName(a.s,b.s));
   const paidR=rows.filter(r=>r.st.k==='paid'), later=rows.filter(r=>r.st.k==='notyet'), waived=rows.filter(r=>r.st.k==='waived');
   const paid=paidR.reduce((t,r)=>t+(Number(r.st.p.amount)||0),0), owed=due.reduce((t,r)=>t+Number(r.s.fee),0);
-  let h=`<div class="bar feebar">${monthInput('f-month')}<span class="subtle">Due on ${dayMonth(dueDate(m))}</span></div>
-    <div class="stats"><div class="stat ok"><small>Paid for ${shortMonth(m)}</small><b>${rupee(paid)}</b></div>
-    <div class="stat ${due.some(r=>r.st.k==='overdue')?'due':'up'}"><small>To collect</small><b>${rupee(owed)}</b></div></div>
-    <button class="item compact moneyrow" data-act="tab" data-id="reports"><span class="grow"><b>Money received in ${shortMonth(m)}</b></span><b class="amt">${rupee(received(m).total)}</b><span class="chev" aria-hidden="true">›</span></button>`;
+  let h=`${monthInput('f-month')}
+    <div class="owed${owed?'':' clear'}"><span><b data-n="${owed}">${rupee(owed)}</b> to collect</span><span class="subtle">Due on ${dayMonth(dueDate(m))}</span></div>
+    ${paid+owed?`<div class="meter" role="img" aria-label="${rupee(paid)} of ${rupee(paid+owed)} paid"><i style="width:${(paid/(paid+owed)*100).toFixed(1)}%"></i></div>`:''}
+    <div class="subtle"><b class="chip ok">${rupee(paid)} paid</b> of ${rupee(paid+owed)} for ${shortMonth(m)}</div>
+    <button class="item moneyrow" data-act="tab" data-id="reports"><span class="grow"><b>Money received in ${shortMonth(m)}</b></span><b class="amt">${rupee(received(m).total)}</b><span class="chev" aria-hidden="true">›</span></button>`;
   if(!rows.length)return '<div class="fees">'+h+empty('No fees for this month','','')+'</div>';
   const row=({s,st,earlier})=>{
     const isDue=st.k==='overdue'||st.k==='upcoming';
-    const right=isDue?`${waNumber(s.phone)?`<button class="btn sm" data-act="remind" data-id="${esc(s.id)}" data-m="${esc(m)}">Remind</button>`:''}<button class="btn primary sm" data-act="pay" data-id="${esc(s.id)}" data-m="${esc(m)}">Mark paid</button>`:feeChip(st);
-    const sub=st.p?paidMeta(s,st.p)
-      :st.k==='notyet'?`<small>First fee in ${parse(addMonth(m,1)+'-01').toLocaleDateString('en-IN',{month:'long'})}</small>`:st.k==='waived'?`<small class="paidmeta"><span>No fee this month</span>${unwaiveLink(s,m)}</small>`
-      :`<small class="paidmeta${st.k==='overdue'?' late':''}"><span>${rupee(s.fee)}${st.k==='overdue'?' · overdue':''}</span>${waiveLink(s,m)}</small>`;
-    return `<div class="item${isDue?'':' compact'}"><span class="av">${esc(initials(s.name))}</span><span class="grow"><button class="link" data-act="open-student" data-id="${esc(s.id)}">${esc(s.name)}</button>${sub}${earlier?`<button class="link u" data-act="open-student" data-id="${esc(s.id)}">+ ${earlier} earlier month${earlier>1?'s':''} unpaid</button>`:''}</span><span class="actions">${right}</span></div>`;
+    const right=(isDue?`${waNumber(s.phone)?`<button class="btn sm text" data-act="remind" data-id="${esc(s.id)}" data-m="${esc(m)}">Remind</button>`:''}<button class="btn line sm" data-act="pay" data-id="${esc(s.id)}" data-m="${esc(m)}">Mark paid</button>`:st.k==='paid'?feeChip(st):'')+(st.k==='notyet'?'':moreBtn(s));
+    const sub=st.p?paidText(st.p):st.k==='notyet'?`First fee in ${parse(addMonth(m,1)+'-01').toLocaleDateString('en-IN',{month:'long'})}`:st.k==='waived'?'No fee this month':`${rupee(s.fee)}${st.k==='overdue'?' overdue':''}`;
+    return `<div class="item" data-key="${esc(s.id)}" data-st="${st.k}"><span class="grow"><button class="link name" data-act="open-student" data-id="${esc(s.id)}">${esc(s.name)}</button><small${st.k==='overdue'?' class="late"':''}>${sub}</small>${earlier?`<button class="link late" style="font-size:14px" data-act="open-student" data-id="${esc(s.id)}">+${earlier} older month${earlier>1?'s':''}</button>`:''}</span><span class="actions">${right}</span></div>`;
   };
   const show=ui.feeShow, list=a=>`<div class="list">${a.map(row).join('')}</div>`, note=t=>`<p class="hint feenote">${t}</p>`;
   h+=`<div class="seg feeseg" role="group" aria-label="Show students">${[['all','All',rows],['due','To collect',due],['paid','Paid',paidR]].map(([k,t,a])=>`<button data-act="fee-show" data-id="${k}" class="${show===k?'on':''}" aria-pressed="${show===k}">${t} <span class="n">${a.length}</span></button>`).join('')}</div>`;
   const none=due.length?'':note(waived.length||later.length||!paidR.length?'Nothing left to collect for this month.':'🎉 Everyone has paid for this month.');
   if(show==='due')h+=none||list(due);
   else if(show==='paid')h+=paidR.length?list(paidR):note('No payments for this month yet.');
-  else h+=none+list(rows); // everyone, A to Z
-  return `<div class="fees${show==='all'?' all':''}">`+h+'</div>';
+  else h+=list(rows); // everyone, A to Z
+  return '<div class="fees">'+h+'</div>';
 }
 
 /* ---------- Reports ---------- */
@@ -405,7 +410,7 @@ function viewReports(){
   const fyTotal=state.payments.reduce((t,p)=>{const pm=(p.date||'').slice(0,7);return pm>=fs&&pm<=fe?t+(Number(p.amount)||0):t},0);
   const last12=[...Array(12)].map((_,i)=>addMonth(m,i-11)).map(x=>[x,received(x).total]), mx=Math.max(1,...last12.map(x=>x[1]));
   let h=`<button class="link back" data-act="tab" data-id="settings">‹ Back to Settings</button>
-    <div class="bar">${monthInput('r-month')}</div>
+    ${monthInput('r-month')}
     <div class="card"><h2>Money received</h2>
       <div class="stats" style="margin-bottom:6px"><div class="stat ok"><small>${monthLabel(m)}</small><b>${rupee(inc.total)}</b><small>${inc.n} payment${inc.n===1?'':'s'}${Object.keys(inc.by).length?' · '+Object.entries(inc.by).map(([k,v])=>`${esc(k)} ${rupee(v)}`).join(' · '):''}</small></div>
       <div class="stat"><small>Financial year ${fs.slice(0,4)}–${String(+fs.slice(0,4)+1).slice(2)}</small><b>${rupee(fyTotal)}</b></div></div>
@@ -513,7 +518,36 @@ function render(){
   const navTab=tab==='reports'?'settings':tab;
   document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.id===navTab));
   placePill(pillTab!==null&&pillTab!==navTab);pillTab=navTab;
+  const mo=motion, was=mo==='fees'&&tab==='fees'&&!reduceMotion.matches?feeSnap():null;motion=null;
   document.getElementById('main').innerHTML=migrateBanner()+VIEWS[tab]();
+  playView(mo);if(was)playFees(was);
+}
+
+/* ---------- motion: only where it explains a change; off with reduced motion ---------- */
+let motion=null, segWas=null, belled=false;   // motion: 'fees' | {dir} set by the action that is about to render
+const EASE='cubic-bezier(.22,1,.36,1)', mainEl=document.getElementById('main');
+const feeSnap=()=>({rows:new Map([...mainEl.querySelectorAll('.fees [data-key]')].map(e=>[e.dataset.key,{y:e.getBoundingClientRect().top,st:e.dataset.st}])),
+  owed:Number(mainEl.querySelector('.owed b')?.dataset.n), bar:mainEl.querySelector('.meter i')?.offsetWidth});
+function playFees(was){
+  // the row's tick draws, the others slide to their new places, the bar grows and the total counts to its new value
+  mainEl.querySelectorAll('.fees [data-key]').forEach(e=>{
+    const o=was.rows.get(e.dataset.key),y=e.getBoundingClientRect().top;if(!o)return;
+    if(Math.abs(o.y-y)>1&&y<innerHeight+80&&y>-80)e.animate([{transform:`translateY(${o.y-y}px)`},{transform:'none'}],{duration:240,easing:EASE});
+    if(e.dataset.st==='paid'&&o.st!=='paid')e.querySelector('.chip path')?.animate([{strokeDasharray:1,strokeDashoffset:1},{strokeDasharray:1,strokeDashoffset:0}],{duration:260,easing:'ease-out'});
+  });
+  const bar=mainEl.querySelector('.meter i');
+  if(bar&&was.bar!==undefined&&bar.offsetWidth)bar.animate([{transform:`scaleX(${was.bar/bar.offsetWidth})`},{transform:'none'}],{duration:300,easing:EASE});
+  const el=mainEl.querySelector('.owed b'),to=el&&Number(el.dataset.n);
+  if(el&&was.owed>=0&&was.owed!==to){const t0=performance.now(),step=t=>{const p=Math.min(1,Math.max(0,(t-t0)/300));el.textContent=rupee(Math.round(p===1?to:was.owed+(to-was.owed)*(1-(1-p)**3)));if(p<1&&el.isConnected)requestAnimationFrame(step)};requestAnimationFrame(step)}
+}
+function playView(m){
+  const on=mainEl.querySelector('.seg button.on'), seg=on&&{act:on.dataset.act,x:on.offsetLeft,w:on.offsetWidth};
+  if(!reduceMotion.matches){
+    if(seg&&segWas&&segWas.act===seg.act&&segWas.x!==seg.x)on.animate([{transform:`translateX(${segWas.x-seg.x}px) scaleX(${segWas.w/seg.w})`},{transform:'none'}],{duration:180,easing:EASE,pseudoElement:'::after'});
+    if(m&&m.dir)mainEl.querySelectorAll('.mhead h2,.owed,.bells,.sum,.cal,.list,.bars').forEach(e=>e.animate([{opacity:0,transform:`translateX(${m.dir*18}px)`},{opacity:1,transform:'none'}],{duration:200,easing:EASE}));
+    if(!belled&&mainEl.querySelector('.bells')){belled=true;mainEl.querySelectorAll('.bell path').forEach((e,i)=>e.animate([{clipPath:'inset(100% 0 0 0)'},{clipPath:'inset(0)'}],{duration:300,delay:Math.min(i,8)*25,easing:EASE,fill:'backwards'}))}
+  }
+  segWas=seg;
 }
 
 /* ---------- dialogs ---------- */
@@ -566,7 +600,7 @@ function payForm(sid,m){
     <label class="field"><span>Mode</span><select name="mode">${['UPI','Cash','Bank transfer','Other'].map(x=>`<option${x===ui.lastMode?' selected':''}>${x}</option>`).join('')}</select></label>
     ${waNumber(s.phone)?`<label class="check"><input type="checkbox" name="receipt"> Send receipt on WhatsApp</label>`:''}
     <div class="dlg-actions">${cancelBtns('Save payment')}</div>`,
-  fd=>{ui.lastMode=fd.get('mode');const p={id:uid(),studentId:sid,month:m,amount:Number(fd.get('amount')),date:fd.get('date'),mode:fd.get('mode')};state.payments.push(p);toast(tab==='fees'&&ui.feeShow==='due'?s.name+' is now under Paid':'Payment saved');
+  fd=>{ui.lastMode=fd.get('mode');const p={id:uid(),studentId:sid,month:m,amount:Number(fd.get('amount')),date:fd.get('date'),mode:fd.get('mode')};state.payments.push(p);motion='fees';toast(tab==='fees'&&ui.feeShow==='due'?s.name+' is now under Paid':'Payment saved');
     if(fd.get('receipt'))sendReceipt(s,p)});
 }
 
@@ -674,10 +708,16 @@ const ACT={
   'class-on':()=>{delete state.off[ui.date+'|'+ui.batch];save();render()},
   pay:(id,el)=>payForm(id,el.dataset.m||ui.month),
   receipt:id=>{const p=state.payments.find(x=>x.id===id),s=p&&studentById(p.studentId);if(s)sendReceipt(s,p)},
-  'pay-undo':id=>{if(!confirm('Remove this payment?'))return;state.payments=state.payments.filter(p=>p.id!==id);save();render()},
+  'pay-undo':id=>{if(!confirm('Remove this payment?'))return;state.payments=state.payments.filter(p=>p.id!==id);motion='fees';save();render()},
+  month:(id,el)=>{const d=el.dataset.dir;motion={dir:+d};ui.month=id;render();document.querySelector(`[data-act=month][data-dir="${d}"]`)?.focus({preventScroll:true})},
+  'fee-menu':id=>{
+    const s=studentById(id),m=ui.month,st=feeStatus(s,m),b=(act,i,t)=>`<button type="button" data-act="${act}" data-id="${esc(i)}" data-m="${esc(m)}">${t}</button>`;
+    openDlg(`<h2 tabindex="-1" autofocus style="outline:none">${esc(s.name)}</h2><div class="menu">${
+      st.k==='paid'?(waNumber(s.phone)?b('receipt',st.p.id,'Send receipt'):'')+b('pay-undo',st.p.id,'Undo payment'):st.k==='waived'?b('unwaive',id,'Charge this month'):b('waive',id,'No fee this month')
+      }${b('open-student',id,'View student')}${b('dlg-close','','Cancel')}</div>`,()=>false)},
   'fee-show':id=>{ui.feeShow=id;render();document.querySelector(`[data-act=fee-show][data-id=${id}]`)?.focus({preventScroll:true})},
-  waive:(id,el)=>{const s=studentById(id),m=el.dataset.m;s.waived=[...new Set([...(s.waived||[]),m])].sort();save();render();toast(`No fee for ${s.name} in ${monthLabel(m)}`)},
-  unwaive:(id,el)=>{const s=studentById(id);s.waived=(s.waived||[]).filter(x=>x!==el.dataset.m);if(!s.waived.length)delete s.waived;save();render()},
+  waive:(id,el)=>{const s=studentById(id),m=el.dataset.m;s.waived=[...new Set([...(s.waived||[]),m])].sort();motion='fees';save();render();toast(`No fee for ${s.name} in ${monthLabel(m)}`)},
+  unwaive:(id,el)=>{const s=studentById(id);s.waived=(s.waived||[]).filter(x=>x!==el.dataset.m);if(!s.waived.length)delete s.waived;motion='fees';save();render()},
   remind:(id,el)=>{
     const s=studentById(id),n=waNumber(s.phone);if(!n){toast('No valid phone number for '+s.name);return}
     window.open('https://wa.me/'+n+'?text='+encodeURIComponent(fillMsg(s,el.dataset.m||ui.month)),'_blank');
@@ -713,13 +753,13 @@ const ACT={
 };
 
 document.addEventListener('keydown',e=>{const t=e.target;if((e.key==='Enter'||e.key===' ')&&t.matches&&t.matches('[role=button][data-act]')){e.preventDefault();t.click()}});
-document.addEventListener('click',e=>{const t=e.target.closest('[data-act]');if(!t)return;if(t.tagName==='A')e.preventDefault();const f=ACT[t.dataset.act];if(f)f(t.dataset.id,t)});
+document.addEventListener('click',e=>{const t=e.target.closest('[data-act]');if(!t)return;if(t.tagName==='A')e.preventDefault();if(t.closest('.menu'))dlg.close();const f=ACT[t.dataset.act];if(f)f(t.dataset.id,t)});
 document.addEventListener('toggle',e=>{if(e.target.id==='msgs')ui.msgOpen=e.target.open},true);
 document.addEventListener('change',e=>{
   const t=e.target;
   if(t.id==='t-date'&&t.value){ui.date=t.value;ui.batch=defaultBatch(t.value);render()}
   else if(t.id==='t-batch'){ui.batch=t.value;render()}
-  else if(['f-month','r-month','h-month'].includes(t.id)&&t.value){ui.month=t.value;render()}
+  else if(['f-month','r-month','h-month'].includes(t.id)&&t.value){motion={dir:t.value<ui.month?-1:1};ui.month=t.value;render()}
   else if(t.id==='h-batch'){ui.hBatch=t.value;render()}
   else if(t.id==='h-student'){ui.hStudent=t.value;render()}
   else if(t.id==='s-arch'){ui.showArchived=t.checked;render()}

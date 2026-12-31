@@ -2,7 +2,7 @@
 // __BUILD__ is replaced with the commit SHA by the deploy workflow, so every deploy gets a fresh cache.
 const CACHE = 'mudra-__BUILD__';
 const SDK = 'https://www.gstatic.com/firebasejs/10.14.1/';
-const FILES = ['./', './index.html', './app.js', './appcheck.js', './backup.js', './boot.js', './config.js', './manifest.json', './icon-192.png', './icon-512.png', './durlin.svg'];
+const FILES = ['./', './index.html', './app.js', './appcheck.js', './backup.js', './boot.js', './config.js', './manifest.json', './icon-192.png', './icon-512.png', './durlin.svg', './ramaraja.woff2'];
 const SDK_FILES = ['firebase-app.js', 'firebase-auth.js', 'firebase-firestore.js', 'firebase-app-check.js'].map(f => SDK + f);
 
 self.addEventListener('install', e => {
