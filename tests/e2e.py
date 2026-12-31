@@ -374,6 +374,19 @@ async def fee_filters(b):
     check('no JS errors (fee filter)', not pg.errors, pg.errors[:2])
     await ctx.close()
 
+async def history_layout(b):
+    ctx, pg = await new_page(b, mobile=True); await pg.set_viewport_size({'width': 390, 'height': 800})
+    await signed_in_with_sample(pg); await pg.click('nav >> text=History'); await pg.wait_for_timeout(200)
+    q = "[...document.querySelectorAll('%s')].map(e=>{const r=e.getBoundingClientRect();return [r.top,r.height,r.width].map(Math.round)})"
+    a, m = await pg.evaluate(q % '.seg button')
+    check('history: By class and By student are the same width', abs(a[2] - m[2]) <= 1, (a, m))
+    s, m = await pg.evaluate(q % 'main .bar .field > *:last-child')
+    check('history: batch and month boxes line up', s[:2] == m[:2], (s, m))
+    check('history: batch box has room for a name', s[2] >= 170, s)
+    await pg.set_viewport_size({'width': 320, 'height': 700})
+    check('history: no sideways scroll at 320px', await pg.evaluate('document.documentElement.scrollWidth-innerWidth') <= 0)
+    await ctx.close()
+
 async def waive(b):
     # "No fee this month": a student who missed the whole month, without a fake payment
     ctx, pg = await new_page(b, mobile=True)
@@ -488,7 +501,7 @@ async def splash(b):
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch()
-        for suite in (core, splash, features, resilience, tabbar, makeup, rejoin, waive, fee_filters, offline_sw, restore_safety):
+        for suite in (core, splash, features, resilience, tabbar, makeup, rejoin, history_layout, waive, fee_filters, offline_sw, restore_safety):
             try: await suite(b)
             except Exception as e: check(f'{suite.__name__} crashed', False, repr(e)[:300])
         await b.close()
