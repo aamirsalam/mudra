@@ -223,17 +223,17 @@ function viewToday(){
   (rec||[]).forEach(id=>{if(!list.some(s=>s.id===id)){const s=studentById(id);if(s)list.push(s)}});
   let h=`<div class="bar">
     <label class="field"><span>Date</span><input type="date" id="t-date" value="${ui.date}" max="${today}"></label>
-    <label class="field grow"><span>Batch</span><select id="t-batch">${state.batches.map(x=>`<option value="${esc(x.id)}"${x.id===b.id?' selected':''}>${esc(x.name)}${x.days.includes(wd)?'  •  class day':''}</option>`).join('')}</select></label>
+    <label class="field grow"><span>Batch</span><select id="t-batch">${state.batches.map(x=>`<option value="${esc(x.id)}"${x.id===b.id?' selected':''}>${esc(x.name)}</option>`).join('')}</select></label>
     ${ui.date!==today?'<button class="btn" data-act="go-today">Back to today</button>':''}</div>
-    <div class="sub">${parse(ui.date).toLocaleDateString('en-IN',{weekday:'long',day:'numeric',month:'long',year:'numeric'})} · ${scheduled?'Class day':`${esc(b.name)} usually meets ${WEEK.filter(d=>b.days.includes(d)).map(d=>DAYS[d]).join(', ')||'—'}`}${b.time?' · '+esc(b.time):''}</div>`;
+    ${scheduled?'':`<div class="sub">${esc(b.name)} usually meets ${WEEK.filter(d=>b.days.includes(d)).map(d=>DAYS[d]).join(', ')||'—'}${b.time?' · '+esc(b.time):''}</div>`}`;
   const offR=state.off[key];
   if(offR)return h+`<div class="empty"><h3>🌙 No class — ${esc(offR)}</h3><p>Nobody is marked absent.</p><button class="btn" data-act="class-on">Mark attendance</button></div>`;
   if(!list.length)return h+empty('No students in this batch yet','','<button class="btn primary" data-act="student-new">Add a student</button>');
   const n=list.filter(s=>present.has(s.id)).length;
-  h+=`<div class="countrow"><div class="count"><b>${n}</b> / ${list.length} present ${rec?'':'<span class="pill">not marked yet</span>'}</div>
+  h+=`<div class="countrow"><div class="count"><b>${n}</b> / ${list.length} present ${rec?'':'<span class="pill">tap names to mark</span>'}</div>
     <div class="row"><button class="btn" data-act="all-present">Mark all present</button>${rec?'<button class="btn ghost" data-act="clear-day">Remove class</button>':'<button class="btn ghost" data-act="no-class">No class</button>'}</div></div>
     <div class="tiles">${list.map(s=>{const on=present.has(s.id),mk=mkOf(key,s.id);
-      return `<div class="tile${on?' on':''}" role="button" tabindex="0" data-act="toggle" data-id="${esc(s.id)}" aria-pressed="${on}"><button class="tmenu" data-act="tile-menu" data-id="${esc(s.id)}" aria-label="More options for ${esc(s.name)}">⋯</button><span class="av">${esc(initials(s.name))}</span><span class="nm">${esc(s.name)}</span><span class="st">${mk?`✓ Make-up · ${dayMonth(mk.on)}`:on?'✓ Present':'Tap to mark'}</span></div>`}).join('')}</div>`;
+      return `<div class="tile${on?' on':''}" role="button" tabindex="0" data-act="toggle" data-id="${esc(s.id)}" aria-pressed="${on}"><button class="tmenu" data-act="tile-menu" data-id="${esc(s.id)}" aria-label="More options for ${esc(s.name)}">⋯</button><span class="av">${esc(initials(s.name))}</span><span class="nm">${esc(s.name)}</span><span class="st">${mk?`✓ Make-up · ${dayMonth(mk.on)}`:on?'✓ Present':''}</span></div>`}).join('')}</div>`;
   return h;
 }
 
@@ -353,20 +353,19 @@ function viewFees(){
   const paidR=rows.filter(r=>r.st.k==='paid'), later=rows.filter(r=>r.st.k==='notyet');
   const paid=paidR.reduce((t,r)=>t+(Number(r.st.p.amount)||0),0), owed=due.reduce((t,r)=>t+Number(r.s.fee),0);
   let h=`<div class="bar">${monthInput('f-month')}</div>
-    <p class="sub" style="margin-top:-2px">Due on <b>${fmtDate(dueDate(m))}</b></p>
     <div class="stats"><div class="stat ok"><small>Paid for ${shortMonth(m)}</small><b>${rupee(paid)}</b></div>
     <div class="stat ${due.some(r=>r.st.k==='overdue')?'due':'up'}"><small>To collect · ${due.length}</small><b>${rupee(owed)}</b></div></div>
-    <p class="hint" style="margin:-4px 2px 10px"><button class="link u" data-act="tab" data-id="reports">Money received in ${shortMonth(m)}: ${rupee(received(m).total)} ›</button></p>`;
-  if(!rows.length)return h+empty('No fees for this month','','');
+    <p class="subtle">Due on ${fmtDate(dueDate(m))} · <button class="link u" data-act="tab" data-id="reports">Money received in ${shortMonth(m)}: ${rupee(received(m).total)} ›</button></p>`;
+  if(!rows.length)return '<div class="fees">'+h+empty('No fees for this month','','')+'</div>';
   const row=({s,st,earlier})=>{
     const isDue=st.k==='overdue'||st.k==='upcoming';
-    const right=isDue?`${st.k==='overdue'?feeChip(st):''}${waNumber(s.phone)?`<button class="btn sm" data-act="remind" data-id="${esc(s.id)}" data-m="${m}">Remind</button>`:''}<button class="btn primary sm" data-act="pay" data-id="${esc(s.id)}" data-m="${m}">Mark paid</button>`:feeChip(st);
-    const sub=st.p?`<small class="okt">${rupee(st.p.amount)} · ${esc(st.p.mode)} · ${dayMonth(st.p.date)} ${waNumber(s.phone)?` · <button class="link u" data-act="receipt" data-id="${esc(st.p.id)}">receipt</button>`:''} · <button class="link u" data-act="pay-undo" data-id="${esc(st.p.id)}">undo</button></small>`
-      :st.k==='notyet'?`<small>Joined ${fmtDate(s.joined)}</small>`:`<small>${rupee(s.fee)}</small>`;
+    const right=isDue?`${waNumber(s.phone)?`<button class="btn sm" data-act="remind" data-id="${esc(s.id)}" data-m="${esc(m)}">Remind</button>`:''}<button class="btn primary sm" data-act="pay" data-id="${esc(s.id)}" data-m="${esc(m)}">Mark paid</button>`:feeChip(st);
+    const sub=st.p?`<small class="okt paidmeta"><span>${rupee(st.p.amount)} · ${esc(st.p.mode)} · ${dayMonth(st.p.date)}</span>${waNumber(s.phone)?`<button class="link u" data-act="receipt" data-id="${esc(st.p.id)}">Send receipt</button>`:''}<button class="link u" data-act="pay-undo" data-id="${esc(st.p.id)}">Undo</button></small>`
+      :st.k==='notyet'?`<small>Joined ${fmtDate(s.joined)}</small>`:st.k==='overdue'?`<small class="late">${rupee(s.fee)} · overdue</small>`:`<small>${rupee(s.fee)}</small>`;
     return `<div class="item${isDue?'':' compact'}"><span class="av">${esc(initials(s.name))}</span><span class="grow"><button class="link" data-act="open-student" data-id="${esc(s.id)}">${esc(s.name)}</button>${sub}${earlier?`<button class="link u" data-act="open-student" data-id="${esc(s.id)}">+ ${earlier} earlier month${earlier>1?'s':''} unpaid</button>`:''}</span><span class="actions">${right}</span></div>`;
   };
   const sect=(t,a)=>a.length?`<div class="sect">${t} (${a.length})</div><div class="list">${a.map(row).join('')}</div>`:'';
-  return h+(due.length?'':'<p class="hint" style="text-align:center">🎉 Everyone has paid for this month.</p>')+sect('To collect',due)+sect('Paid',paidR)+sect('First fee next month',later);
+  return '<div class="fees">'+h+(due.length?'':'<p class="hint" style="text-align:center">🎉 Everyone has paid for this month.</p>')+sect('To collect',due)+sect('Paid',paidR)+sect('First fee next month',later)+'</div>';
 }
 
 /* ---------- Reports ---------- */
@@ -412,16 +411,18 @@ function viewSettings(){
     <div class="bar"><label class="field"><span>Monthly fee (₹)</span><input id="set-fee" type="number" min="0" step="50" inputmode="numeric" value="${state.defaultFee}"></label>
     <label class="field"><span>Due on day</span><input id="set-due" type="number" min="1" max="28" inputmode="numeric" value="${state.dueDay}"></label></div>
     <p class="hint">Used for new students. A student who joins after the due day starts paying next month.</p>
-    <button class="btn sm" data-act="apply-fee">Change all current students to ${rupee(state.defaultFee)}</button></div>
+    ${state.students.some(x=>x.active&&Number(x.fee)!==Number(state.defaultFee))?`<button class="btn sm" data-act="apply-fee">Change all current students to ${rupee(state.defaultFee)}</button>`:''}</div>
   <div class="card"><h2>WhatsApp messages</h2>
-    <h3 style="margin-top:0">Fee reminder</h3>
+    <p class="hint" style="margin:0">The fee reminder and payment receipt you send from Fees.</p>
+    <details class="more" id="msgs"${ui.msgOpen?' open':''}><summary>Edit messages</summary>
+    <h3 style="margin-top:4px">Fee reminder</h3>
     <textarea id="set-msg" rows="3" aria-label="Fee reminder message">${esc(state.waTemplate)}</textarea>
     <div class="preview" id="msg-preview">${esc(fillMsg(sample,thisMonth))}</div>
     <p class="hint"><code>{name}</code> <code>{amount}</code> <code>{month}</code> <code>{due}</code> fill in automatically. <button class="link u" data-act="reset-msg">Reset</button></p>
     <h3>Payment receipt</h3>
     <textarea id="set-receipt" rows="3" aria-label="Payment receipt message">${esc(state.receiptTemplate)}</textarea>
     <div class="preview" id="receipt-preview">${esc(fillReceipt(sample,{amount:sample.fee,month:thisMonth,date:today,mode:'UPI'}))}</div>
-    <p class="hint"><code>{name}</code> <code>{amount}</code> <code>{month}</code> <code>{date}</code> fill in automatically. <button class="link u" data-act="reset-receipt">Reset</button></p></div>
+    <p class="hint"><code>{name}</code> <code>{amount}</code> <code>{month}</code> <code>{date}</code> fill in automatically. <button class="link u" data-act="reset-receipt">Reset</button></p></details></div>
   <button class="item" data-act="tab" data-id="reports" style="margin-bottom:16px"><span class="grow"><b>Reports &amp; income</b><small>Money received, attendance %, Excel downloads</small></span><span class="chev">›</span></button>
   <div class="card"><h2>Backup</h2><p class="hint">An extra copy of your data. Download one now and then.</p>
     <div class="rowline"><button class="btn" data-act="backup">Download backup</button><span class="hint" style="margin:0">Last: ${lb?fmtDate(lb):'never'}</span></div></div>
@@ -697,6 +698,7 @@ const ACT={
 
 document.addEventListener('keydown',e=>{const t=e.target;if((e.key==='Enter'||e.key===' ')&&t.matches&&t.matches('[role=button][data-act]')){e.preventDefault();t.click()}});
 document.addEventListener('click',e=>{const t=e.target.closest('[data-act]');if(!t)return;if(t.tagName==='A')e.preventDefault();const f=ACT[t.dataset.act];if(f)f(t.dataset.id,t)});
+document.addEventListener('toggle',e=>{if(e.target.id==='msgs')ui.msgOpen=e.target.open},true);
 document.addEventListener('change',e=>{
   const t=e.target;
   if(t.id==='t-date'&&t.value){ui.date=t.value;ui.batch=defaultBatch(t.value);render()}
