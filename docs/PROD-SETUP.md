@@ -138,8 +138,8 @@ sure it shows your PROD project ID, **not** `mudra-925e7`.
 36. - [ ] Open `https://mudra-academy.web.app` in a private/incognito window.
           The header says **Mudra** with **no TEST tag**.
 37. - [ ] Sign in with an account **not** on the list, and you should see **No access**. ✅ The lock works.
-38. - [ ] If you added yourself: sign in, check the app is empty, and that **"Load sample data" does NOT
-          appear** (it's hidden in prod by design). Add one fake student, check it appears on a
+38. - [ ] If you added yourself: sign in, check the app is empty, and that **"Load demo data" does NOT
+          appear** (it isn't in the prod build). Add one fake student, check it appears on a
           second device, then **delete it**.
 39. - [ ] Sign out (Settings → Sign out).
 

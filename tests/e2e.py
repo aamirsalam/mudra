@@ -10,8 +10,9 @@ from playwright.async_api import async_playwright
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SITE = tempfile.mkdtemp(prefix='mudra-site-')
 shutil.copytree(os.path.join(ROOT, 'public'), SITE, dirs_exist_ok=True)
+shutil.copy(os.path.join(ROOT, 'tests', 'fixtures', 'demo-data.js'), SITE)
 with open(os.path.join(SITE, 'config.js'), 'w') as f:
-    f.write("window.MUDRA_ENV={name:'test',firebase:{apiKey:'fake',authDomain:'fake',projectId:'fake',appId:'fake'}};")
+    f.write("window.MUDRA_ENV={name:'test',firebase:{apiKey:'fake',authDomain:'fake',projectId:'mudra-925e7',appId:'fake'}};")
 FAKE = {n: open(os.path.join(ROOT, 'tests', 'fake', n)).read() for n in os.listdir(os.path.join(ROOT, 'tests', 'fake'))}
 
 _HDR = {h['key']: h['value'] for r in json.load(open(os.path.join(ROOT, 'firebase.json')))['hosting']['headers']
@@ -55,7 +56,7 @@ async def new_page(b, sw=False, mobile=False, **kw):
 async def signed_in_with_sample(pg):
     await pg.goto(URL); await pg.wait_for_timeout(300)
     await pg.click('text=Sign in with Google'); await pg.wait_for_timeout(400)
-    await pg.click('text=Load sample data'); await pg.wait_for_timeout(300)
+    await pg.click('text=Load demo data'); await pg.wait_for_timeout(300)
     await pg.evaluate("window.__opened=[];window.open=u=>{window.__opened.push(u)}")
 
 fs = lambda pg: pg.evaluate('JSON.parse(localStorage.fakefs||"{}")')
@@ -68,7 +69,7 @@ async def core(b):
     check('TEST tag in header', (await pg.inner_text('#envtag')) == 'TEST')
     await pg.click('text=Sign in with Google'); await pg.wait_for_timeout(400)
     check('empty account -> create batch', await pg.locator('text=Start by creating a batch').count() == 1)
-    await pg.click('text=Load sample data'); await pg.wait_for_timeout(300)
+    await pg.click('text=Load demo data'); await pg.wait_for_timeout(300)
     d = await fs(pg)
     check('sample data written to cloud', sum('/students/' in k for k in d) == 9 and 'studios/mudra' in d)
     ops0 = await pg.evaluate('window.__ops')
@@ -233,7 +234,7 @@ async def offline_sw(b):
     ctx, pg = await new_page(b, sw=True, mobile=True)
     await pg.goto(URL); await pg.wait_for_timeout(300)
     await pg.click('text=Sign in with Google'); await pg.wait_for_timeout(300)
-    await pg.click('text=Load sample data'); await pg.wait_for_timeout(300)
+    await pg.click('text=Load demo data'); await pg.wait_for_timeout(300)
     await pg.evaluate('navigator.serviceWorker.ready'); await pg.wait_for_timeout(800)
     await ctx.set_offline(True); await pg.reload(); await pg.wait_for_timeout(800)
     check('opens offline with data (service worker)', await pg.locator('.tile').count() > 0)
@@ -653,7 +654,7 @@ async def app_check(b):
     await ctx.close()
     # with a site key: started once, before Firestore, with auto-refreshed tokens
     ctx, pg = await new_page(b)
-    cfg = "window.MUDRA_ENV={name:'test',firebase:{apiKey:'fake',authDomain:'fake',projectId:'fake',appId:'fake'},appCheck:{siteKey:'fake-site-key'}};"
+    cfg = "window.MUDRA_ENV={name:'test',firebase:{apiKey:'fake',authDomain:'fake',projectId:'mudra-925e7',appId:'fake'},appCheck:{siteKey:'fake-site-key'}};"
     await ctx.route('**/config.js*', lambda r: r.fulfill(status=200, body=cfg, headers={'content-type': 'application/javascript'}))
     await pg.goto(URL); await pg.wait_for_timeout(300)
     await pg.click('text=Sign in with Google'); await pg.wait_for_timeout(400)
@@ -703,10 +704,51 @@ async def old_app_import(b):
     check('no JS errors (old-app import)', not pg.errors, pg.errors[:2])
     await ctx.close()
 
+async def demo_data(b):
+    ctx, pg = await new_page(b, mobile=True)
+    demo = open(os.path.join(ROOT, 'demo', 'demo-data.js')).read()
+    await ctx.route('**/demo-data.js*', lambda r: r.fulfill(status=200, body=demo, headers={'content-type': 'application/javascript'}))
+    await signed_in_with_sample(pg)
+    d = await fs(pg); st = [k for k in d if '/students/' in k]
+    check('demo data written to TEST', len(st) == 28 and all('/students/demo-' in k for k in st), len(st))
+    await pg.click('nav >> text=Settings'); await pg.wait_for_timeout(200)
+    await pg.click('summary:has-text("Advanced")'); await pg.click('[data-act=demo]'); await pg.wait_for_timeout(400)
+    check('demo data can be reloaded, after a confirm', any('Replace everything on TEST' in m for m in pg.dialogs)
+          and sum('/students/' in k for k in await fs(pg)) == 28, pg.dialogs)
+    for tab in ('Today', 'Students', 'Fees', 'History'):
+        await pg.click(f'nav >> text={tab}'); await pg.wait_for_timeout(400)
+        wide = await pg.evaluate('document.documentElement.scrollWidth>innerWidth')
+        check(f'demo data fits a phone ({tab})', not wide)
+        if os.environ.get('SHOTS'): await pg.screenshot(path=f"{os.environ['SHOTS']}/demo-{tab.lower()}.png")
+    check('no JS errors (demo data)', not pg.errors, pg.errors[:2])
+    await ctx.close()
+
+    # the live app: no button, and a demo backup is refused
+    ctx, pg = await new_page(b)
+    asked = []
+    pg.on('request', lambda r: asked.append(r.url) if 'demo-data' in r.url else None)
+    cfg = "window.MUDRA_ENV={name:'prod',firebase:{apiKey:'fake',authDomain:'fake',projectId:'mudra-academy',appId:'fake'}};"
+    await ctx.route('**/config.js*', lambda r: r.fulfill(status=200, body=cfg, headers={'content-type': 'application/javascript'}))
+    await pg.goto(URL); await pg.wait_for_timeout(300)
+    await pg.click('text=Sign in with Google'); await pg.wait_for_timeout(400)
+    check('PROD: no demo link on the empty screen', await pg.locator('[data-act=demo]').count() == 0)
+    await pg.evaluate("()=>{const x=document.createElement('button');x.dataset.act='demo';x.id='forced';document.querySelector('main').append(x);x.click()}")
+    await pg.wait_for_timeout(300)
+    check('PROD: a forced demo tap does nothing', not asked and not any('/students/' in k for k in await fs(pg)), asked)
+    await pg.click('nav >> text=Settings'); await pg.wait_for_timeout(200)
+    check('PROD: no demo button in Settings', await pg.locator('[data-act=demo]').count() == 0)
+    bk = {'version': 2, 'batches': [{'id': 'demo-b1', 'name': 'B', 'days': [1], 'time': ''}], 'attendance': {}, 'payments': [],
+          'students': [{'id': 'demo-s1', 'name': 'X', 'batchId': 'demo-b1', 'fee': 1, 'joined': '2026-06-01', 'active': True}]}
+    await pg.set_input_files('#import-file', {'name': 'b.json', 'mimeType': 'application/json', 'buffer': json.dumps(bk).encode()})
+    await pg.wait_for_timeout(300)
+    check('PROD: a backup made from demo data is refused', 'demo data from TEST' in await pg.inner_text('#toast')
+          and not any('/students/' in k for k in await fs(pg)))
+    await ctx.close()
+
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch()
-        for suite in (core, splash, features, resilience, tabbar, makeup, rejoin, history_layout, waive, fee_filters, pay_pop, pages, ios_swipe, updates, offline_sw, restore_safety, app_check, csv_safety, old_app_import):
+        for suite in (core, splash, features, resilience, tabbar, makeup, rejoin, history_layout, waive, fee_filters, pay_pop, pages, ios_swipe, updates, offline_sw, restore_safety, app_check, csv_safety, old_app_import, demo_data):
             try: await suite(b)
             except Exception as e: check(f'{suite.__name__} crashed', False, repr(e)[:300])
         await b.close()

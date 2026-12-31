@@ -156,7 +156,8 @@ feeStatus(s,m)  = paid | free | notyet | na | waived | overdue | upcoming
 ### Screens
 **Today** (tap to mark, change date to fix past) · **History** (by class: absentees and "not marked";
 by student: calendar, %, unpaid months) · **Students** · **Fees** (filter by All, A to Z / To collect / Paid; Mark paid, Remind, ⋮ for No fee this month, receipt and undo) · **Settings** (batches, fee, due day,
-WhatsApp message, Monthly report + CSV, backup, account; Restore/Erase tucked under *Advanced*). "Load sample data" appears **only in TEST**.
+WhatsApp message, Monthly report + CSV, backup, account; Restore/Erase tucked under *Advanced*). "Load demo data" appears **only in TEST**: the data lives in `demo/`, and `tools/build.sh` adds it to the TEST
+build and stops a PROD build that contains any.
 
 The header shows a gold **TEST** tag in the test environment, so you never confuse it with prod.
 
@@ -207,7 +208,7 @@ Do everything for **TEST** first. Repeat for **PROD** when you're ready to add h
 ### E. Deploy
 9. Commit `env/test.js` and push to `dev`. The workflow deploys hosting + rules, and the run summary
    shows the URL.
-10. Open `https://<project-id>.web.app` → sign in → **Settings → Load sample data** to play.
+10. Open `https://<project-id>.web.app` → sign in → **Settings → Advanced → Load demo data** to play.
 
 Until a secret or config is filled in, the workflow **skips with a warning** instead of failing.
 
@@ -227,7 +228,7 @@ git checkout main && git merge dev && git push   # → deploys to PROD
 - **Add or remove a user:** edit `access/allowlist.emails` in that project's Firestore console. It takes
   effect immediately, with no deploy.
 - **Rules change:** edit `firestore.rules` → push. The workflow deploys rules too.
-- **Run locally:** `cp env/test.js public/config.js && npx firebase-tools serve --project <test-id>`
+- **Run locally:** `cp env/test.js public/config.js && cp demo/demo-data.js public/ && npx firebase-tools serve --project <test-id>`
   (or any static server on `localhost`; localhost is an authorized domain).
 - **Data model change:** settings get defaults from `fresh()`, so new fields are safe. Renaming fields
   needs a migration.
