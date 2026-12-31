@@ -50,7 +50,7 @@ async def run(b, size):
     await pg.goto(URL); await pg.wait_for_timeout(500)
     await pg.click('text=Sign in with Google'); await pg.wait_for_timeout(500)
     await pg.click('text=Load sample data'); await pg.wait_for_timeout(600)
-    await pg.evaluate("document.getElementById('toast').classList.remove('show')")
+    await pg.add_style_tag(content='#toast{display:none!important}')
     tab = lambda t: pg.click(f'nav [data-act=tab][data-id={t.lower()}]')
     await tab('Today'); await shoot(pg, '1-today-unmarked', size, full=False)
     tiles = pg.locator('.tile')
