@@ -107,6 +107,7 @@ async def core(b):
     await pg.evaluate("window.confirm=window.__realConfirm")
     # settings
     await pg.click('nav >> text=Settings')
+    await pg.click('#msgs summary')
     await pg.fill('#set-msg', 'Hi {name} {amount}'); await pg.dispatch_event('#set-msg', 'change'); await pg.wait_for_timeout(100)
     check('reminder template synced', (await fs(pg))['studios/mudra'].get('waTemplate') == 'Hi {name} {amount}')
     await pg.fill('#set-receipt', 'Got {amount} for {month}'); await pg.dispatch_event('#set-receipt', 'change'); await pg.wait_for_timeout(100)

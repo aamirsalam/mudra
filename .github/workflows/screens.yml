@@ -6,7 +6,7 @@ on:
     branches: ['ui/**']
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   shots:
@@ -26,9 +26,10 @@ jobs:
         run: python tests/screens.py public shots/after
       - name: Tests still pass
         run: python tests/e2e.py
-      - uses: actions/upload-artifact@v4
+      - name: Publish shots to the shots/roomier branch
         if: always()
-        with:
-          name: shots
-          path: shots/
-          retention-days: 5
+        run: |
+          cd shots
+          git init -q -b shots && git add -A
+          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm "shots for ${GITHUB_SHA::7}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" shots:shots/roomier
