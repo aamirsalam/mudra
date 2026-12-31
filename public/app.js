@@ -171,6 +171,8 @@ const dueDate=m=>m+'-'+pad(Math.min(Math.max(Number(state.dueDay)||15,1),28));
 function firstMonth(s){if(!s.joined)return thisMonth;const jm=s.joined.slice(0,7);return s.joined<=dueDate(jm)?jm:addMonth(jm,1)}
 // months between leaving and re-joining are not billed; fees restart like a new joiner's (breaks: [{from, to}])
 const wasAway=(s,m)=>(s.breaks||[]).some(b=>m>b.from.slice(0,7)&&m<firstMonth({joined:b.to}));
+// "No fee this month": the teacher let this month go (waived: ['YYYY-MM']); a recorded payment wins
+const isWaived=(s,m)=>(s.waived||[]).includes(m);
 function billable(s,m){
   if(!(Number(s.fee)>0)||m<firstMonth(s)||wasAway(s,m))return false;
   if(!s.active){const l=s.left?s.left.slice(0,7):null;if(!l||m>l)return false}
@@ -181,14 +183,18 @@ function feeStatus(s,m){
   if(!(Number(s.fee)>0))return{k:'free'};
   if(m<firstMonth(s))return{k:'notyet',f:firstMonth(s)};
   if(!billable(s,m))return{k:'na'};
+  if(isWaived(s,m))return{k:'waived'};
   return{k:today>dueDate(m)?'overdue':'upcoming',due:dueDate(m)};
 }
 function overdueMonths(s,upto){
   const out=[];let m=firstMonth(s),g=0;
-  while(m<=upto&&g++<240){if(billable(s,m)&&!paymentFor(s.id,m)&&today>dueDate(m))out.push(m);m=addMonth(m,1)}
+  while(m<=upto&&g++<240){if(billable(s,m)&&!isWaived(s,m)&&!paymentFor(s.id,m)&&today>dueDate(m))out.push(m);m=addMonth(m,1)}
   return out;
 }
+const waiveLink=(s,m)=>`<button class="link u" data-act="waive" data-id="${esc(s.id)}" data-m="${esc(m)}">No fee this month</button>`;
+const unwaiveLink=(s,m)=>`<button class="link u" data-act="unwaive" data-id="${esc(s.id)}" data-m="${esc(m)}">Undo</button>`;
 function feeChip(st){return{
+  waived:'<span class="chip none">Waived</span>',
   paid:'<span class="chip ok">Paid</span>',free:'<span class="chip none">No fee</span>',na:'<span class="chip none">—</span>',
   notyet:`<span class="chip none">First fee ${st.f?shortMonth(st.f):''}</span>`,
   overdue:'<span class="chip due">Overdue</span>',upcoming:`<span class="chip up">Due ${st.due?dayMonth(st.due):''}</span>`}[st.k]}
@@ -304,11 +310,12 @@ function histStudent(seg){
   // fees
   const st=feeStatus(s,m), over=overdueMonths(s,thisMonth);
   const curSt=feeStatus(s,thisMonth);
-  const feeRow=(mm,chip)=>`<div class="item"><span class="grow"><b>${monthLabel(mm)}</b><small>${rupee(s.fee)} · due ${fmtDate(dueDate(mm))}</small></span><span class="actions">${chip}${waNumber(s.phone)?`<button class="btn sm" data-act="remind" data-id="${esc(s.id)}" data-m="${mm}">Remind</button>`:''}<button class="btn primary sm" data-act="pay" data-id="${esc(s.id)}" data-m="${mm}">Mark paid</button></span></div>`;
+  const feeRow=(mm,chip)=>`<div class="item"><span class="grow"><b>${monthLabel(mm)}</b><small class="paidmeta"><span>${rupee(s.fee)} · due ${fmtDate(dueDate(mm))}</span>${waiveLink(s,mm)}</small></span><span class="actions">${chip}${waNumber(s.phone)?`<button class="btn sm" data-act="remind" data-id="${esc(s.id)}" data-m="${mm}">Remind</button>`:''}<button class="btn primary sm" data-act="pay" data-id="${esc(s.id)}" data-m="${mm}">Mark paid</button></span></div>`;
   const pays=state.payments.filter(p=>p.studentId===s.id).sort((a,b)=>b.month.localeCompare(a.month)).slice(0,6);
   const fees=[];
   over.forEach(mm=>fees.push(feeRow(mm,'<span class="chip due">Overdue</span>')));
   if(curSt.k==='upcoming')fees.push(feeRow(thisMonth,feeChip(curSt)));
+  const waived=(s.waived||[]).filter(mm=>feeStatus(s,mm).k==='waived').sort().reverse().slice(0,6);
   const fNote=curSt.k==='notyet'?`<p class="hint">First fee due on ${fmtDate(dueDate(curSt.f))}.</p>`:'';
 
   return bar(sel)+`<div class="card"><div class="profile"><span class="av">${esc(initials(s.name))}</span><div class="grow"><div class="rowline"><b style="font-size:18px">${esc(s.name)}</b>${s.active?'':'<span class="pill">left</span>'}<button class="btn sm" style="margin-left:auto" data-act="student-edit" data-id="${esc(s.id)}">Edit</button></div>
@@ -319,8 +326,9 @@ function histStudent(seg){
     <div class="card"><h2>Attendance — ${monthLabel(m)}</h2>
       <div class="cal">${['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(x=>`<div class="h">${x}</div>`).join('')}${cells.join('')}</div>
       <div class="legend"><span class="la">Attended (${att})${cells.some(c=>c.includes('<i>M</i>'))?' · M = make-up':''}</span><span class="lm">Missed (${miss})</span>${hol?`<span class="lh">No class (${hol})</span>`:''}${nm?`<span class="ln">Class day, not marked (${nm})</span>`:''}</div></div>
-    <div class="card"><h2>Fees</h2>${fNote}${fees.length?'<div class="list">'+fees.join('')+'</div>':(Number(s.fee)>0&&curSt.k!=='notyet'?'<p class="hint">All fees paid.</p>':'')}
-      ${pays.length?`<h3>Recent payments</h3><div class="list">${pays.map(p=>`<div class="item compact"><span class="grow"><b>${monthLabel(p.month)}</b><small class="okt">${rupee(p.amount)} received ${fmtDate(p.date)} · ${esc(p.mode)}</small></span>${waNumber(s.phone)?`<button class="btn sm ghost" data-act="receipt" data-id="${esc(p.id)}">Receipt</button>`:''}<span class="chip ok">Paid</span></div>`).join('')}</div>`:''}</div>`;
+    <div class="card"><h2>Fees</h2>${fNote}${fees.length?'<div class="list">'+fees.join('')+'</div>':(Number(s.fee)>0&&curSt.k!=='notyet'?`<p class="hint">${waived.length?'No fees due.':'All fees paid.'}</p>`:'')}
+      ${pays.length?`<h3>Recent payments</h3><div class="list">${pays.map(p=>`<div class="item compact"><span class="grow"><b>${monthLabel(p.month)}</b><small class="okt">${rupee(p.amount)} received ${fmtDate(p.date)} · ${esc(p.mode)}</small></span>${waNumber(s.phone)?`<button class="btn sm ghost" data-act="receipt" data-id="${esc(p.id)}">Receipt</button>`:''}<span class="chip ok">Paid</span></div>`).join('')}</div>`:''}
+      ${waived.length?`<h3>No fee</h3><div class="list">${waived.map(mm=>`<div class="item compact"><span class="grow"><b>${monthLabel(mm)}</b><small class="paidmeta">${unwaiveLink(s,mm)}</small></span>${feeChip({k:'waived'})}</div>`).join('')}</div>`:''}</div>`;
 }
 
 /* ---------- Students ---------- */
@@ -350,7 +358,7 @@ function viewFees(){
   const rows=state.students.filter(s=>paymentFor(s.id,m)||billable(s,m)||(s.active&&s.joined&&s.joined.slice(0,7)===m))
     .map(s=>({s,st:feeStatus(s,m),earlier:overdueMonths(s,prev).length})).sort((a,b)=>byName(a.s,b.s));
   const due=rows.filter(r=>r.st.k==='overdue'||r.st.k==='upcoming').sort((a,b)=>(a.st.k==='overdue'?0:1)-(b.st.k==='overdue'?0:1)||byName(a.s,b.s));
-  const paidR=rows.filter(r=>r.st.k==='paid'), later=rows.filter(r=>r.st.k==='notyet');
+  const paidR=rows.filter(r=>r.st.k==='paid'), later=rows.filter(r=>r.st.k==='notyet'), waived=rows.filter(r=>r.st.k==='waived');
   const paid=paidR.reduce((t,r)=>t+(Number(r.st.p.amount)||0),0), owed=due.reduce((t,r)=>t+Number(r.s.fee),0);
   let h=`<div class="bar">${monthInput('f-month')}</div>
     <div class="stats"><div class="stat ok"><small>Paid for ${shortMonth(m)}</small><b>${rupee(paid)}</b></div>
@@ -361,11 +369,12 @@ function viewFees(){
     const isDue=st.k==='overdue'||st.k==='upcoming';
     const right=isDue?`${waNumber(s.phone)?`<button class="btn sm" data-act="remind" data-id="${esc(s.id)}" data-m="${esc(m)}">Remind</button>`:''}<button class="btn primary sm" data-act="pay" data-id="${esc(s.id)}" data-m="${esc(m)}">Mark paid</button>`:feeChip(st);
     const sub=st.p?`<small class="okt paidmeta"><span>${rupee(st.p.amount)} · ${esc(st.p.mode)} · ${dayMonth(st.p.date)}</span>${waNumber(s.phone)?`<button class="link u" data-act="receipt" data-id="${esc(st.p.id)}">Send receipt</button>`:''}<button class="link u" data-act="pay-undo" data-id="${esc(st.p.id)}">Undo</button></small>`
-      :st.k==='notyet'?`<small>Joined ${fmtDate(s.joined)}</small>`:st.k==='overdue'?`<small class="late">${rupee(s.fee)} · overdue</small>`:`<small>${rupee(s.fee)}</small>`;
+      :st.k==='notyet'?`<small>Joined ${fmtDate(s.joined)}</small>`:st.k==='waived'?`<small class="paidmeta"><span>No fee this month</span>${unwaiveLink(s,m)}</small>`
+      :`<small class="paidmeta${st.k==='overdue'?' late':''}"><span>${rupee(s.fee)}${st.k==='overdue'?' · overdue':''}</span>${waiveLink(s,m)}</small>`;
     return `<div class="item${isDue?'':' compact'}"><span class="av">${esc(initials(s.name))}</span><span class="grow"><button class="link" data-act="open-student" data-id="${esc(s.id)}">${esc(s.name)}</button>${sub}${earlier?`<button class="link u" data-act="open-student" data-id="${esc(s.id)}">+ ${earlier} earlier month${earlier>1?'s':''} unpaid</button>`:''}</span><span class="actions">${right}</span></div>`;
   };
   const sect=(t,a)=>a.length?`<div class="sect">${t} (${a.length})</div><div class="list">${a.map(row).join('')}</div>`:'';
-  return '<div class="fees">'+h+(due.length?'':'<p class="hint" style="text-align:center">🎉 Everyone has paid for this month.</p>')+sect('To collect',due)+sect('Paid',paidR)+sect('First fee next month',later)+'</div>';
+  return '<div class="fees">'+h+(due.length?'':`<p class="hint" style="text-align:center">${waived.length?'Nothing left to collect for this month.':'🎉 Everyone has paid for this month.'}</p>`)+sect('To collect',due)+sect('Paid',paidR)+sect('No fee',waived)+sect('First fee next month',later)+'</div>';
 }
 
 /* ---------- Reports ---------- */
@@ -382,7 +391,7 @@ function monthData(m){
 // money actually received (by payment date), not fees 'for' a month
 const received=mon=>{const ps=state.payments.filter(p=>(p.date||'').slice(0,7)===mon),by={};let total=0;ps.forEach(p=>{const a=Number(p.amount)||0;total+=a;by[p.mode||'Other']=(by[p.mode||'Other']||0)+a});return{total,by,n:ps.length}};
 const fyStart=m=>{const y=+m.slice(0,4),mo=+m.slice(5,7);return (mo>=4?y:y-1)+'-04'};
-const statusText={paid:'Paid',free:'No fee',na:'',notyet:'Not yet due',overdue:'Overdue',upcoming:'Due'};
+const statusText={paid:'Paid',free:'No fee',na:'',notyet:'Not yet due',overdue:'Overdue',upcoming:'Due',waived:'Waived'};
 function viewReports(){
   const m=ui.month,{held,rows}=monthData(m);
   const inc=received(m), fs=fyStart(m), fe=addMonth(fs,11);
@@ -662,6 +671,8 @@ const ACT={
   pay:(id,el)=>payForm(id,el.dataset.m||ui.month),
   receipt:id=>{const p=state.payments.find(x=>x.id===id),s=p&&studentById(p.studentId);if(s)sendReceipt(s,p)},
   'pay-undo':id=>{if(!confirm('Remove this payment?'))return;state.payments=state.payments.filter(p=>p.id!==id);save();render()},
+  waive:(id,el)=>{const s=studentById(id),m=el.dataset.m;s.waived=[...new Set([...(s.waived||[]),m])].sort();save();render();toast(`No fee for ${s.name} in ${monthLabel(m)}`)},
+  unwaive:(id,el)=>{const s=studentById(id);s.waived=(s.waived||[]).filter(x=>x!==el.dataset.m);if(!s.waived.length)delete s.waived;save();render()},
   remind:(id,el)=>{
     const s=studentById(id),n=waNumber(s.phone);if(!n){toast('No valid phone number for '+s.name);return}
     window.open('https://wa.me/'+n+'?text='+encodeURIComponent(fillMsg(s,el.dataset.m||ui.month)),'_blank');

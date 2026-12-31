@@ -42,6 +42,7 @@ export function sanitizeBackup(d, defaults) {
     };
     if (s.left) r.left = date(s.left, 'left');
     if (Array.isArray(s.breaks) && s.breaks.length) r.breaks = s.breaks.slice(0, 100).map(b => ({ from: date(b && b.from, 'break'), to: date(b && b.to, 'break') }));
+    if (Array.isArray(s.waived) && s.waived.length) r.waived = [...new Set(s.waived.slice(0, 600).map(m => MONTH.test(m) ? m : fail('Invalid no-fee month')))];
     return r;
   });
   const studentIds = new Set(out.students.map(s => s.id));
