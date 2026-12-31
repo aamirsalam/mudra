@@ -84,6 +84,7 @@ It costs ₹0 to run (Firebase free Spark plan).
 ```
 public/                  ← everything that gets hosted
   index.html             the whole app (CSS + HTML + JS module)
+  appcheck.js            Firebase App Check (off until env/*.js has appCheck.siteKey; see docs/PROD-SETUP.md Part J)
   sw.js                  service worker (offline). __BUILD__ is replaced with the commit SHA on deploy
   manifest.json, icon-*.png, durlin.svg (mark on the start-up splash)
   config.js              GENERATED at deploy (copied from env/<target>.js) — git-ignored
@@ -256,7 +257,7 @@ git checkout main && git merge dev && git push   # → deploys to PROD
 - **Resilience**: "today" refreshes when the app is reopened (PWAs stay open for days); an empty offline cache shows "You're offline" instead of an empty account; listeners auto-resubscribe with backoff after errors; sign-out is blocked while offline or with unsynced changes; phone numbers starting with 0 work for WhatsApp.
 
 ### Tests (CI)
-`tests/e2e.py` runs the real app in Chromium against a fake Firebase (`tests/fake/`): sign-in gate, allowlist denial, sync, diff writes, search, settings, erase, migration, no-class, receipt, income, batch move, date rollover, offline cache, retry after errors, and offline start via the service worker. The **test** job in `deploy.yml` must pass before **deploy** runs; PRs to `main` run tests only.
+`tests/e2e.py` runs the real app in Chromium against a fake Firebase (`tests/fake/`): sign-in gate, allowlist denial, sync, diff writes, search, settings, erase, migration, no-class, receipt, income, batch move, date rollover, offline cache, retry after errors, offline start via the service worker, App Check start-up, safe CSV cells, and old-app import checks. The **test** job in `deploy.yml` must pass before **deploy** runs; PRs to `dev` and `main` run tests only.
 
 ```bash
 pip install playwright==1.63.0 && python -m playwright install chromium

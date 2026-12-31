@@ -176,6 +176,25 @@ Do this with her, on each device she'll use:
 
 ---
 
+## Part J — App Check (optional, do TEST first, 15 min)
+
+App Check makes Firestore accept requests only from this site. Strangers are already refused by the
+allowlist, but each refused request still counts against the free daily quota, so a flood could stop syncing
+until the quota resets. Until a site key is set, the app runs exactly as before.
+
+1. - [ ] Google Cloud console (right project) → **Security → reCAPTCHA** → **Create key** → type **Website**,
+         domains `mudra-academy.web.app` and `mudra-academy.firebaseapp.com` (TEST: `mudra-925e7.web.app`,
+         `mudra-925e7.firebaseapp.com`). Copy the key ID.
+2. - [ ] Firebase console → **App Check → Apps** → the web app → **reCAPTCHA Enterprise** → paste the key ID → Save.
+3. - [ ] Put the key ID in `env/prod.js` (TEST: `env/test.js`) as `appCheck: { siteKey: '...' }` and deploy.
+         The site key is public, like the rest of the web config.
+4. - [ ] Use the app as usual for a day or two. **App Check → APIs → Cloud Firestore** should show nearly all
+         requests as *Verified*.
+5. - [ ] Click **Enforce** on Cloud Firestore, then straight away mark one attendance and one payment and
+         check they sync. If anything fails, click **Unenforce** and check the key's domain list.
+
+---
+
 ## After go-live — day-to-day
 
 | Task | How |

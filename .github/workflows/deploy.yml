@@ -6,7 +6,7 @@ on:
   push:
     branches: [dev, main]
   pull_request:
-    branches: [main]
+    branches: [dev, main]
   workflow_dispatch:
 
 concurrency:
@@ -20,8 +20,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: '3.12'
       - name: Install Playwright + Chromium
@@ -47,7 +47,7 @@ jobs:
     env:
       TARGET: ${{ github.ref_name == 'main' && 'prod' || 'test' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Check configuration
         id: check
@@ -69,7 +69,7 @@ jobs:
           cp "env/$TARGET.js" public/config.js
           sed -i "s/__BUILD__/${GITHUB_SHA::7}/" public/sw.js
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         if: steps.check.outputs.ready == 'true'
         with:
           node-version: 20
@@ -79,7 +79,7 @@ jobs:
         env:
           GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/sa.json
         run: |
-          npx --yes firebase-tools@13 deploy --only hosting,firestore:rules \
+          npx --yes firebase-tools@13.35.1 deploy --only hosting,firestore:rules \
             --project "$PROJECT" --non-interactive --message "${GITHUB_SHA::7} ${TARGET}"
           echo "### Deployed to $TARGET: https://$PROJECT.web.app" >> "$GITHUB_STEP_SUMMARY"
 
