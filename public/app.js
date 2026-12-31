@@ -553,7 +553,34 @@ function playView(m){
 /* ---------- dialogs ---------- */
 const dlg=document.getElementById('dlg');
 let dlgSubmit=null;
-function openDlg(html,onSubmit){dlg.innerHTML=`<form>${html}</form>`;dlgSubmit=onSubmit;dlg.showModal()}
+function openDlg(html,onSubmit,from){
+  dlg.innerHTML=`<form>${html}</form>`;dlgSubmit=onSubmit;
+  // on a phone the heading takes the focus, so the keyboard only comes up when a field is tapped
+  const h=dlg.querySelector('h2');if(h&&noKeyboard.matches){h.tabIndex=-1;h.autofocus=true;h.style.outline='none'}
+  popBtn=from&&!reduceMotion.matches?from:null;dlg.classList.toggle('pop',!!popBtn);dlg.showModal();if(popBtn)popOpen();
+}
+// The button itself grows into the dialog, and the dialog shrinks back into it on Cancel. Fields work from the first frame.
+const noKeyboard=matchMedia('(pointer:coarse),(max-width:640px)');
+let popBtn=null, popping=false;
+const popFrame=()=>{const b=popBtn.getBoundingClientRect(),d=dlg.getBoundingClientRect();return{transformOrigin:'0 0',transform:`translate(${b.left-d.left}px,${b.top-d.top}px) scale(${b.width/d.width},${b.height/d.height})`}};
+const popRest={transformOrigin:'0 0',transform:'none'};
+function popOpen(){
+  dlg.animate([popFrame(),popRest],{duration:620,easing:'cubic-bezier(.5,.05,.15,1)'});
+  dlg.animate([{background:'var(--accent)'},{background:'var(--card)'}],{duration:300,easing:'ease-in-out'});
+  [...dlg.firstElementChild.children].forEach((e,i)=>e.animate([{opacity:0,transform:'translateY(14px)'},{opacity:1,transform:'none'}],{duration:340,delay:270+Math.min(i,6)*40,easing:EASE,fill:'backwards'}));
+  popBtn.style.visibility='hidden';
+}
+function closeDlg(){
+  if(!popBtn||!popBtn.isConnected||!dlg.open){dlg.close();return}
+  if(popping)return;popping=true;dlg.classList.add('out');
+  dlg.getAnimations({subtree:true}).forEach(a=>a.finish());
+  const to=popFrame();
+  dlg.firstElementChild.animate([{opacity:1},{opacity:0}],{duration:120,fill:'forwards'});
+  const a=dlg.animate([popRest,to],{duration:360,easing:'cubic-bezier(.5,0,.2,1)',fill:'forwards'});
+  a.onfinish=()=>{dlg.close();a.cancel()};
+}
+dlg.addEventListener('cancel',e=>{if(popBtn){e.preventDefault();closeDlg()}});
+dlg.addEventListener('close',()=>{popping=false;dlg.classList.remove('pop','out');if(popBtn){popBtn.style.visibility='';popBtn=null}});
 dlg.addEventListener('close',()=>{if(pendingRender){pendingRender=false;render()}});
 dlg.addEventListener('submit',e=>{e.preventDefault();if(dlgSubmit&&dlgSubmit(new FormData(e.target))!==false){dlg.close();save();render()}});
 const cancelBtns=label=>`<button type="button" class="btn ghost" data-act="dlg-close">Cancel</button><button class="btn primary">${label}</button>`;
@@ -592,7 +619,7 @@ function studentForm(s){
       Object.assign(cur,d)}});
 }
 
-function payForm(sid,m){
+function payForm(sid,m,from){
   const s=studentById(sid);
   openDlg(`<h2>Fee received</h2><p class="hint">${esc(s.name)} · ${monthLabel(m)}</p>
     <label class="field"><span>Amount (₹)</span><input name="amount" type="number" min="0" inputmode="numeric" required value="${esc(s.fee)}"></label>
@@ -601,7 +628,7 @@ function payForm(sid,m){
     ${waNumber(s.phone)?`<label class="check"><input type="checkbox" name="receipt"> Send receipt on WhatsApp</label>`:''}
     <div class="dlg-actions">${cancelBtns('Save payment')}</div>`,
   fd=>{ui.lastMode=fd.get('mode');const p={id:uid(),studentId:sid,month:m,amount:Number(fd.get('amount')),date:fd.get('date'),mode:fd.get('mode')};state.payments.push(p);motion='fees';toast(tab==='fees'&&ui.feeShow==='due'?s.name+' is now under Paid':'Payment saved');
-    if(fd.get('receipt'))sendReceipt(s,p)});
+    if(fd.get('receipt'))sendReceipt(s,p)},from);
 }
 
 /* ---------- files ---------- */
@@ -644,7 +671,7 @@ const ACT={
     state=d;ui.batch=null;ui.hStudent=null;
     lsSet('mudra-migrated','1');save();render();toast('Data uploaded')},
   'migrate-skip':()=>{lsSet('mudra-migrated','1');render()},
-  'dlg-close':()=>dlg.close(),
+  'dlg-close':()=>closeDlg(),
   'go-today':()=>{ui.date=today;ui.batch=defaultBatch(today);render()},
   hist:id=>{ui.hist=id;render()},
   'toggle-arch':()=>{ui.showArchived=!ui.showArchived;render()},
@@ -706,7 +733,7 @@ const ACT={
       if(fd.get('all'))others.forEach(b=>{state.off[ui.date+'|'+b.id]=r});toast('Marked as no class')});
   },
   'class-on':()=>{delete state.off[ui.date+'|'+ui.batch];save();render()},
-  pay:(id,el)=>payForm(id,el.dataset.m||ui.month),
+  pay:(id,el)=>payForm(id,el.dataset.m||ui.month,el),
   receipt:id=>{const p=state.payments.find(x=>x.id===id),s=p&&studentById(p.studentId);if(s)sendReceipt(s,p)},
   'pay-undo':id=>{if(!confirm('Remove this payment?'))return;state.payments=state.payments.filter(p=>p.id!==id);motion='fees';save();render()},
   month:(id,el)=>{const d=el.dataset.dir;motion={dir:+d};ui.month=id;render();document.querySelector(`[data-act=month][data-dir="${d}"]`)?.focus({preventScroll:true})},

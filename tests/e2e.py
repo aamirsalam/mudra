@@ -239,6 +239,34 @@ async def offline_sw(b):
     check('opens offline with data (service worker)', await pg.locator('.tile').count() > 0)
     await ctx.close()
 
+async def pay_pop(b):
+    ctx, pg = await new_page(b, mobile=True); await pg.clock.install(time='2026-12-31T10:00:00')
+    await signed_in_with_sample(pg); await pg.click('nav >> text=Fees'); await pg.wait_for_timeout(300)
+    btn = pg.locator('.fees [data-act=pay]').first
+    r = await pg.evaluate("""()=>{const b=document.querySelector('.fees [data-act=pay]'),o=b.getBoundingClientRect();b.click();const d=document.querySelector('#dlg');
+      d.getAnimations().forEach(a=>{a.pause();a.currentTime=0});const n=d.getBoundingClientRect();
+      const off=['left','top','width','height'].map(k=>Math.abs(n[k]-o[k]));d.getAnimations().forEach(a=>a.play());return off}""")
+    check('pay: the dialog grows out of the button', max(r) < 2, r)
+    check('phone: no field is focused, so no keyboard pops up', await pg.evaluate("document.activeElement.tagName") == 'H2', await pg.evaluate('document.activeElement.tagName'))
+    await pg.fill('dialog input[name=amount]', '700')
+    check('pay: you can type while it opens', await pg.input_value('dialog input[name=amount]') == '700')
+    await pg.wait_for_timeout(600); await pg.click('dialog [data-act=dlg-close]'); await pg.wait_for_timeout(600)
+    check('pay: Cancel closes and the button comes back', not await pg.evaluate("document.querySelector('#dlg').open") and await btn.is_visible())
+    await btn.click(); await pg.wait_for_timeout(50); await pg.keyboard.press('Escape'); await pg.wait_for_timeout(600)
+    check('pay: Escape mid-way closes cleanly', not await pg.evaluate("document.querySelector('#dlg').open") and await btn.is_visible())
+    n = sum('/payments/' in k for k in await fs(pg))
+    await btn.click(); await pg.click('dialog button.primary'); await pg.wait_for_timeout(500)
+    check('pay: saving still records one payment', sum('/payments/' in k for k in await fs(pg)) == n + 1)
+    await pg.emulate_media(reduced_motion='reduce'); await pg.locator('.fees [data-act=pay]').first.click()
+    check('pay: no movement with reduced motion', await pg.evaluate("document.querySelector('#dlg').getAnimations({subtree:true}).length") == 0)
+    await pg.click('dialog [data-act=dlg-close]')
+    focus = []
+    for t, a in (('students', 'student-new'), ('settings', 'batch-new')):
+        await pg.click(f'nav [data-id={t}]'); await pg.click(f'[data-act={a}]'); focus.append(await pg.evaluate('document.activeElement.tagName')); await pg.click('dialog [data-act=dlg-close]')
+    check('phone: other dialogs keep the keyboard down too', focus == ['H2', 'H2'], focus)
+    check('no JS errors (pay)', not pg.errors, pg.errors[:2])
+    await ctx.close()
+
 async def updates(b):
     # After a deploy the page and its scripts must come from the same version, even if the browser still holds old
     # scripts in its cache (new styles once ran with the previous app code). No routing here: it turns the cache off.
@@ -601,7 +629,7 @@ async def old_app_import(b):
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch()
-        for suite in (core, splash, features, resilience, tabbar, makeup, rejoin, history_layout, waive, fee_filters, updates, offline_sw, restore_safety, app_check, csv_safety, old_app_import):
+        for suite in (core, splash, features, resilience, tabbar, makeup, rejoin, history_layout, waive, fee_filters, pay_pop, updates, offline_sw, restore_safety, app_check, csv_safety, old_app_import):
             try: await suite(b)
             except Exception as e: check(f'{suite.__name__} crashed', False, repr(e)[:300])
         await b.close()
