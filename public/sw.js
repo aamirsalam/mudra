@@ -7,7 +7,7 @@ const SDK_FILES = ['firebase-app.js', 'firebase-auth.js', 'firebase-firestore.js
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => Promise.all([
-    c.addAll(FILES),
+    c.addAll(FILES.map(u => new Request(u, { cache: 'reload' }))),   // skip the browser cache, so the set always matches
     ...SDK_FILES.map(u => c.add(u).catch(() => {}))
   ])));
   self.skipWaiting();
@@ -33,7 +33,7 @@ self.addEventListener('fetch', e => {
           caches.open(CACHE).then(c => c.put(req, copy));
         }
         return res;
-      }).catch(() => caches.match(req, { ignoreSearch: true })
+      }).catch(() => caches.match(req).then(r => r || caches.match(req, { ignoreSearch: true }))
         .then(r => r || (req.mode === 'navigate' ? caches.match('./index.html') : null))
         .then(r => r || Response.error()))
     );
