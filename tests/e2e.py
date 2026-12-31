@@ -343,6 +343,52 @@ async def rejoin(b):
         check(f'no JS errors (re-join {day})', not pg.errors, pg.errors[:2])
         await ctx.close()
 
+async def waive(b):
+    # "No fee this month": a student who missed the whole month, without a fake payment
+    ctx, pg = await new_page(b, mobile=True)
+    await pg.clock.install(time='2026-12-31T10:00:00')
+    await signed_in_with_sample(pg)
+    bid = next(k.split('/')[-1] for k in await fs(pg) if '/batches/' in k)
+    stu = {'name': 'Waive Wina', 'phone': '9876500001', 'batchId': bid, 'fee': 1000, 'joined': '2026-11-01', 'notes': '', 'active': True}
+    await pg.evaluate("s=>window.__fakeRemote('studios/mudra/students/wv',s)", stu)
+    get = lambda: fs(pg)
+    pays0 = sum('/payments/' in k for k in await get())
+    await pg.click('nav >> text=Fees'); await pg.wait_for_timeout(200)
+    row = pg.locator('main .item', has=pg.locator('text=Waive Wina'))
+    owed = "document.querySelector('.stats .stat:nth-child(2) b').innerText.replace(/\\D/g,'')*1"
+    before = await pg.evaluate(owed)
+    check('no fee: student starts overdue', await row.locator('small.late').count() == 1)
+    wide = await pg.evaluate("document.documentElement.scrollWidth-document.documentElement.clientWidth")
+    check('no fee: Fees page does not scroll sideways on a phone', wide <= 0, wide)
+    ops0 = await pg.evaluate('window.__ops')
+    await row.locator('[data-act=waive]').click(); await pg.wait_for_timeout(200)
+    d = await get()
+    check('no fee: only that month is stored, in one write', d['studios/mudra/students/wv'].get('waived') == ['2026-12'] and await pg.evaluate('window.__ops') - ops0 == 1)
+    check('no fee: no payment is created', sum('/payments/' in k for k in d) == pays0)
+    check('no fee: shows Waived, no reminder or Mark paid', await row.locator('text=Waived').count() == 1 and await row.locator('[data-act=remind],[data-act=pay]').count() == 0)
+    check('no fee: amount to collect drops by the fee', before - await pg.evaluate(owed) == 1000)
+    check('no fee: other unpaid months are still owed', await row.locator('text=1 earlier month unpaid').count() == 1)
+    await row.locator('text=1 earlier month unpaid').click(); await pg.wait_for_timeout(200)
+    dues = "[...document.querySelectorAll('[data-act=pay]')].map(x=>x.dataset.m)"
+    check('no fee: student page owes November only', await pg.evaluate(dues) == ['2026-11'], await pg.evaluate(dues))
+    await pg.click('[data-act=waive]'); await pg.wait_for_timeout(200)
+    check('no fee: works from the student page', (await get())['studios/mudra/students/wv']['waived'] == ['2026-11', '2026-12'] and await pg.evaluate(dues) == [])
+    # editing the student must not lose it
+    await pg.click('[data-act=student-edit]'); await pg.fill('textarea[name=notes]', 'x'); await pg.click('dialog button.primary'); await pg.wait_for_timeout(200)
+    check('no fee: survives editing the student', (await get())['studios/mudra/students/wv'].get('waived') == ['2026-11', '2026-12'])
+    await pg.click('nav >> text=Students'); await pg.wait_for_timeout(150)
+    check('no fee: no "Fee due" in the student list', await pg.locator("[data-act=open-student][data-id=wv] .chip.due").count() == 0)
+    # the next month is billed as usual
+    await pg.clock.set_system_time('2027-01-16T10:00:00')
+    await pg.evaluate("document.dispatchEvent(new Event('visibilitychange'))"); await pg.wait_for_timeout(200)
+    await pg.click("[data-act=open-student][data-id=wv]"); await pg.wait_for_timeout(200)
+    check('no fee: January is billed normally', await pg.evaluate(dues) == ['2027-01'], await pg.evaluate(dues))
+    # undo both
+    for _ in range(2): await pg.locator('[data-act=unwaive]').first.click(); await pg.wait_for_timeout(200)
+    check('no fee: undo brings the dues back', 'waived' not in (await get())['studios/mudra/students/wv'] and await pg.evaluate(dues) == ['2026-11', '2026-12', '2027-01'], await pg.evaluate(dues))
+    check('no JS errors (no fee)', not pg.errors, pg.errors[:2])
+    await ctx.close()
+
 SPLASH = """(()=>{const v=q=>{const e=document.querySelector(q);return !!e&&getComputedStyle(e).display!=='none'&&e.getClientRects().length>0};
   const i=document.querySelector('.splash-logo'),d=document.querySelector('.splash-by img'),r=i&&i.getBoundingClientRect();
   return {splash:v('.splash'),header:v('header'),nav:v('nav'),card:v('.gate'),logo:!!i&&i.complete&&i.naturalWidth>0&&i.offsetWidth,
@@ -400,7 +446,7 @@ async def splash(b):
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch()
-        for suite in (core, splash, features, resilience, tabbar, makeup, rejoin, offline_sw, restore_safety):
+        for suite in (core, splash, features, resilience, tabbar, makeup, rejoin, waive, offline_sw, restore_safety):
             try: await suite(b)
             except Exception as e: check(f'{suite.__name__} crashed', False, repr(e)[:300])
         await b.close()
