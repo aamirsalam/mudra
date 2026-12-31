@@ -357,7 +357,8 @@ function studentListHtml(){
 function viewFees(){
   const m=ui.month, prev=addMonth(m,-1);
   const rows=state.students.filter(s=>paymentFor(s.id,m)||billable(s,m)||(s.active&&s.joined&&s.joined.slice(0,7)===m))
-    .map(s=>({s,st:feeStatus(s,m),earlier:overdueMonths(s,prev).length})).sort((a,b)=>byName(a.s,b.s));
+    .map(s=>({s,st:feeStatus(s,m),earlier:overdueMonths(s,prev).length}))
+    .filter(r=>['overdue','upcoming','paid','waived','notyet'].includes(r.st.k)).sort((a,b)=>byName(a.s,b.s));
   const due=rows.filter(r=>r.st.k==='overdue'||r.st.k==='upcoming').sort((a,b)=>(a.st.k==='overdue'?0:1)-(b.st.k==='overdue'?0:1)||byName(a.s,b.s));
   const paidR=rows.filter(r=>r.st.k==='paid'), later=rows.filter(r=>r.st.k==='notyet'), waived=rows.filter(r=>r.st.k==='waived');
   const paid=paidR.reduce((t,r)=>t+(Number(r.st.p.amount)||0),0), owed=due.reduce((t,r)=>t+Number(r.s.fee),0);
@@ -371,18 +372,17 @@ function viewFees(){
     const isDue=st.k==='overdue'||st.k==='upcoming';
     const right=isDue?`${waNumber(s.phone)?`<button class="btn sm" data-act="remind" data-id="${esc(s.id)}" data-m="${esc(m)}">Remind</button>`:''}<button class="btn primary sm" data-act="pay" data-id="${esc(s.id)}" data-m="${esc(m)}">Mark paid</button>`:feeChip(st);
     const sub=st.p?paidMeta(s,st.p)
-      :st.k==='notyet'?`<small>Joined ${fmtDate(s.joined)}</small>`:st.k==='waived'?`<small class="paidmeta"><span>No fee this month</span>${unwaiveLink(s,m)}</small>`
+      :st.k==='notyet'?`<small>First fee in ${parse(addMonth(m,1)+'-01').toLocaleDateString('en-IN',{month:'long'})}</small>`:st.k==='waived'?`<small class="paidmeta"><span>No fee this month</span>${unwaiveLink(s,m)}</small>`
       :`<small class="paidmeta${st.k==='overdue'?' late':''}"><span>${rupee(s.fee)}${st.k==='overdue'?' · overdue':''}</span>${waiveLink(s,m)}</small>`;
     return `<div class="item${isDue?'':' compact'}"><span class="av">${esc(initials(s.name))}</span><span class="grow"><button class="link" data-act="open-student" data-id="${esc(s.id)}">${esc(s.name)}</button>${sub}${earlier?`<button class="link u" data-act="open-student" data-id="${esc(s.id)}">+ ${earlier} earlier month${earlier>1?'s':''} unpaid</button>`:''}</span><span class="actions">${right}</span></div>`;
   };
-  const sect=(t,a)=>a.length?`<div class="sect">${t} (${a.length})</div><div class="list">${a.map(row).join('')}</div>`:'';
   const show=ui.feeShow, list=a=>`<div class="list">${a.map(row).join('')}</div>`, note=t=>`<p class="hint feenote">${t}</p>`;
   h+=`<div class="seg feeseg" role="group" aria-label="Show students">${[['all','All',rows],['due','To collect',due],['paid','Paid',paidR]].map(([k,t,a])=>`<button data-act="fee-show" data-id="${k}" class="${show===k?'on':''}" aria-pressed="${show===k}">${t} <span class="n">${a.length}</span></button>`).join('')}</div>`;
   const none=due.length?'':note(waived.length||later.length||!paidR.length?'Nothing left to collect for this month.':'🎉 Everyone has paid for this month.');
   if(show==='due')h+=none||list(due);
   else if(show==='paid')h+=paidR.length?list(paidR):note('No payments for this month yet.');
-  else h+=none+sect('To collect',due)+sect('Paid',paidR)+sect('No fee',waived)+sect('First fee next month',later);
-  return '<div class="fees">'+h+'</div>';
+  else h+=none+list(rows); // everyone, A to Z
+  return `<div class="fees${show==='all'?' all':''}">`+h+'</div>';
 }
 
 /* ---------- Reports ---------- */
@@ -571,7 +571,7 @@ function payForm(sid,m){
     <label class="field"><span>Mode</span><select name="mode">${['UPI','Cash','Bank transfer','Other'].map(x=>`<option${x===ui.lastMode?' selected':''}>${x}</option>`).join('')}</select></label>
     ${waNumber(s.phone)?`<label class="check"><input type="checkbox" name="receipt"> Send receipt on WhatsApp</label>`:''}
     <div class="dlg-actions">${cancelBtns('Save payment')}</div>`,
-  fd=>{ui.lastMode=fd.get('mode');const p={id:uid(),studentId:sid,month:m,amount:Number(fd.get('amount')),date:fd.get('date'),mode:fd.get('mode')};state.payments.push(p);toast(tab==='fees'?s.name+' is now under Paid':'Payment saved');
+  fd=>{ui.lastMode=fd.get('mode');const p={id:uid(),studentId:sid,month:m,amount:Number(fd.get('amount')),date:fd.get('date'),mode:fd.get('mode')};state.payments.push(p);toast(tab==='fees'&&ui.feeShow==='due'?s.name+' is now under Paid':'Payment saved');
     if(fd.get('receipt'))sendReceipt(s,p)});
 }
 

@@ -359,6 +359,9 @@ async def fee_filters(b):
     names = "[...document.querySelectorAll('.fees .list .item [data-act=open-student]:first-child')].map(x=>x.innerText)"
     allN, dueN, paidN = [await pg.evaluate(num, k) for k in ('all', 'due', 'paid')]
     check('fee filter: All shows everyone', allN == len(await pg.evaluate(names)) and dueN and paidN, (allN, dueN, paidN))
+    alln = await pg.evaluate(names)
+    check('fee filter: All is one A to Z list', alln == sorted(alln, key=str.lower) and await pg.locator('.fees .list').count() == 1, alln)
+    check('fee filter: paid students are labelled in All', await pg.locator('.fees .chip.ok:visible').count() == paidN)
     g = await pg.evaluate("({over:document.documentElement.scrollWidth-innerWidth,h:Math.max(...[...document.querySelectorAll('.feeseg button')].map(b=>b.offsetHeight))})")
     check('fee filter: fits a 320px phone on one line', g['over'] <= 0 and 44 <= g['h'] < 50, g)
     await pg.click('[data-act=fee-show][data-id=due]')
@@ -369,6 +372,9 @@ async def fee_filters(b):
     check('fee filter: paying moves the student out and says where', who not in await pg.evaluate(names) and await pg.inner_text('#toast') == f'{who} is now under Paid')
     await pg.click('[data-act=fee-show][data-id=paid]')
     check('fee filter: Paid lists them with Undo', who in await pg.evaluate(names) and await pg.evaluate(num, 'paid') == paidN + 1 == await pg.locator('[data-act=pay-undo]').count())
+    await pg.click('[data-act=fee-show][data-id=all]')
+    check('fee filter: paying keeps the place in the A to Z list', await pg.evaluate(names) == alln)
+    await pg.click('[data-act=fee-show][data-id=paid]')
     await pg.fill('#f-month', '2027-01'); await pg.dispatch_event('#f-month', 'change'); await pg.wait_for_timeout(150)
     check('fee filter: empty Paid says so', await pg.locator('text=No payments for this month yet.').count() == 1)
     check('no JS errors (fee filter)', not pg.errors, pg.errors[:2])
