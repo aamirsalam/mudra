@@ -216,6 +216,13 @@ details.adv summary::-webkit-details-marker{display:none}
 body.unsplash header{animation:hdr-in .35s cubic-bezier(.23,1,.32,1)}
 .btn,.icon,.tile{transition:transform .1s ease-out,background .12s,border-color .12s}.btn:active,.icon:active,.tile:active{transform:scale(.97)}
 dialog[open]{animation:dlg-in .2s cubic-bezier(.22,1,.36,1)}dialog.pop[open]{animation:none}dialog.pop::backdrop{animation:fade-in .55s ease-out}dialog.out::backdrop{opacity:0;transition:opacity .34s}@keyframes fade-in{from{opacity:0}}
+.slipwrap{position:fixed;inset:0;z-index:30;pointer-events:none;overflow:hidden;display:grid;place-items:center}
+.slipwrap .ghost{position:fixed;background:var(--card);border-radius:18px}
+.slipfall{position:relative;filter:drop-shadow(0 10px 22px rgba(0,0,0,.28))}
+.slip{--tooth:conic-gradient(from -45deg at bottom,#0000,#000 1deg 89deg,#0000 90deg) 50% 100%/14px 100% repeat-x;width:216px;padding:22px 22px 44px;background:#fffdf8;color:#2a1c1e;display:flex;flex-direction:column;gap:2px;-webkit-mask:var(--tooth);mask:var(--tooth)}
+.slip small{font:400 19px/1.1 Ramaraja,Georgia,serif;color:#7a1f2b;padding-bottom:10px;margin-bottom:10px;border-bottom:1px dashed #c9bcae}
+.slip b{font-size:32px;line-height:1.2;font-variant-numeric:tabular-nums}.slip span{font-size:15px;color:#66595a;overflow-wrap:anywhere}
+.slipfall em{position:absolute;right:-14px;bottom:26px;font:400 34px/1 Ramaraja,Georgia,serif;color:#a32232;border:3px solid;border-radius:8px;padding:7px 14px 5px;background:rgba(255,253,248,.88);transform:rotate(-11deg)}
 @keyframes dlg-in{from{opacity:0;transform:translateY(14px)}}
 @media (prefers-reduced-motion:reduce){dialog[open]{animation:none}.btn:active,.icon:active,.tile:active{transform:none}}
 @keyframes splash-in{from{opacity:0;transform:scale(.94)}to{opacity:1;transform:none}}
