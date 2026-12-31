@@ -1,7 +1,7 @@
-import {sanitizeBackup} from './backup.js';
+import {sanitizeBackup} from './backup.js?v=__BUILD__';
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
 import {getAuth,onAuthStateChanged,GoogleAuthProvider,signInWithPopup,signInWithRedirect,getRedirectResult,signOut} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
-import {startAppCheck,siteKey} from './appcheck.js';
+import {startAppCheck,siteKey} from './appcheck.js?v=__BUILD__';
 import {initializeFirestore,persistentLocalCache,persistentMultipleTabManager,doc,collection,onSnapshot,writeBatch,terminate,clearIndexedDbPersistence,waitForPendingWrites} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 window.__booted=true;
 const ENV=window.MUDRA_ENV||null;

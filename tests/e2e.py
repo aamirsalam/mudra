@@ -239,6 +239,31 @@ async def offline_sw(b):
     check('opens offline with data (service worker)', await pg.locator('.tile').count() > 0)
     await ctx.close()
 
+async def updates(b):
+    # After a deploy the page and its scripts must come from the same version, even if the browser still holds old
+    # scripts in its cache (new styles once ran with the previous app code). No routing here: it turns the cache off.
+    site = tempfile.mkdtemp(prefix='mudra-upd-')
+    def build(v):
+        shutil.copytree(os.path.join(ROOT, 'public'), site, dirs_exist_ok=True)
+        for n in ('index.html', 'app.js', 'sw.js'):
+            p = os.path.join(site, n); t = open(p).read().replace('__BUILD__', v); open(p, 'w').write(t)
+        with open(os.path.join(site, 'boot.js'), 'a') as f: f.write(f";window.__v='{v}';")
+        open(os.path.join(site, 'config.js'), 'w').write('')
+    class Cached(SimpleHTTPRequestHandler):
+        def log_message(self, *a): pass
+        def end_headers(self):
+            self.send_header('Cache-Control', 'max-age=3600' if self.path.split('?')[0].endswith('.js') else 'no-cache'); super().end_headers()
+    s2 = ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(Cached, directory=site)); threading.Thread(target=s2.serve_forever, daemon=True).start()
+    ctx = await b.new_context(service_workers='block'); pg = await ctx.new_page(); u = f'http://127.0.0.1:{s2.server_address[1]}/'
+    build('v1'); await pg.goto(u, wait_until='commit'); await pg.wait_for_function('window.__v'); first = await pg.evaluate('window.__v')
+    await asyncio.sleep(1.2)   # file times have one-second steps
+    build('v2'); await pg.goto('about:blank'); await pg.goto(u, wait_until='commit'); await pg.wait_for_function('window.__v'); second = await pg.evaluate('window.__v')
+    check('update: new page never runs old scripts', (first, second) == ('v1', 'v2'), (first, second))
+    await ctx.close(); s2.shutdown()
+    html, app = (open(os.path.join(ROOT, 'public', n)).read() for n in ('index.html', 'app.js'))
+    refs = re.findall(r'<script[^>]*src="([^"]+)"', html) + re.findall(r"from '(\./[^']+)'", app)
+    check('update: every app script carries the build version', len(refs) >= 5 and all(r.endswith('?v=__BUILD__') for r in refs), refs)
+
 async def tabbar(b):
     ctx, pg = await new_page(b, mobile=True, has_touch=False)
     await signed_in_with_sample(pg)
@@ -475,7 +500,7 @@ async def splash(b):
     bad = []; pg.on('response', lambda r: bad.append(r.url) if r.status >= 400 and 'favicon' not in r.url else None)
     gate = asyncio.Event()
     async def hold(route): await gate.wait(); await route.continue_()
-    await ctx.route('**/app.js', hold)
+    await ctx.route('**/app.js*', hold)
     await pg.goto(URL, wait_until='commit'); await pg.wait_for_timeout(900)
     x = await pg.evaluate(SPLASH)
     check('splash: only the logo before the app loads', x['splash'] and not x['header'] and not x['nav'] and not x['card'], x)
@@ -492,14 +517,14 @@ async def splash(b):
     await ctx.close()
     # the app never starts: the splash must give way to the reload message
     ctx, pg = await new_page(b)
-    await ctx.route('**/app.js', lambda r: r.abort())
+    await ctx.route('**/app.js*', lambda r: r.abort())
     await pg.clock.install(); await pg.goto(URL); await pg.clock.run_for(10500)
     x = await pg.evaluate(SPLASH)
     check("splash: gives way to Couldn't start", not x['splash'] and x['card'] and x['header'] and not x['nav'], x)
     await ctx.close()
     # reduced motion: fade only
     ctx, pg = await new_page(b, reduced_motion='reduce')
-    await ctx.route('**/app.js', lambda r: r.abort()); await pg.goto(URL)
+    await ctx.route('**/app.js*', lambda r: r.abort()); await pg.goto(URL)
     a = await pg.evaluate("getComputedStyle(document.querySelector('.splash-logo')).animationName")
     check('splash: reduced motion only fades', a == 'splash-fade', a)
     await ctx.close()
@@ -524,7 +549,7 @@ async def app_check(b):
     # with a site key: started once, before Firestore, with auto-refreshed tokens
     ctx, pg = await new_page(b)
     cfg = "window.MUDRA_ENV={name:'test',firebase:{apiKey:'fake',authDomain:'fake',projectId:'fake',appId:'fake'},appCheck:{siteKey:'fake-site-key'}};"
-    await ctx.route('**/config.js', lambda r: r.fulfill(status=200, body=cfg, headers={'content-type': 'application/javascript'}))
+    await ctx.route('**/config.js*', lambda r: r.fulfill(status=200, body=cfg, headers={'content-type': 'application/javascript'}))
     await pg.goto(URL); await pg.wait_for_timeout(300)
     await pg.click('text=Sign in with Google'); await pg.wait_for_timeout(400)
     check('App Check starts with the site key, tokens auto-refreshed', await pg.evaluate('window.__appCheck') == 1
@@ -576,7 +601,7 @@ async def old_app_import(b):
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch()
-        for suite in (core, splash, features, resilience, tabbar, makeup, rejoin, history_layout, waive, fee_filters, offline_sw, restore_safety, app_check, csv_safety, old_app_import):
+        for suite in (core, splash, features, resilience, tabbar, makeup, rejoin, history_layout, waive, fee_filters, updates, offline_sw, restore_safety, app_check, csv_safety, old_app_import):
             try: await suite(b)
             except Exception as e: check(f'{suite.__name__} crashed', False, repr(e)[:300])
         await b.close()
