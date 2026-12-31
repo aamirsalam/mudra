@@ -287,7 +287,7 @@ function histClasses(seg){
   if(items.length)h+=`<div class="bells" aria-hidden="true">${bells.join('')}</div><p class="sum">${[held?`<b>${held}</b> class${held===1?'':'es'}, <b>${Math.round(sum/held*100)}%</b> attendance`:'',unmarked?`<span class="todo">${unmarked} not marked</span>`:''].filter(Boolean).join(', ')}</p><div class="rule"></div>`;
   return h+(items.length?'<div class="list">'+items.join('')+'</div>':empty('No classes this month','',''));
 }
-function histStudent(seg){
+function histStudent(seg,page){
   const all=[...state.students].sort(byName);
   const bar=sel=>monthInput('h-month')+seg+(sel||'');
   if(!all.length)return bar()+empty('No students yet','','<button class="btn primary" data-act="student-new">Add a student</button>');
@@ -331,14 +331,21 @@ function histStudent(seg){
   const waived=(s.waived||[]).filter(mm=>feeStatus(s,mm).k==='waived').sort().reverse().slice(0,6);
   const fNote=curSt.k==='notyet'?`<p class="hint">First fee due on ${fmtDate(dueDate(curSt.f))}.</p>`:'';
 
-  return bar(sel)+`<p class="sum" style="margin-bottom:4px">${[esc(b?b.name:'No batch'),esc(s.phone||''),esc(s.notes||'')].filter(Boolean).join('<br>')}</p>
-    <p class="sum">${att+miss?`<b>${att} of ${att+miss}</b> in ${shortMonth(m).slice(0,3)}`:''}${oH?`${att+miss?', ':''}<b>${Math.round(oA/oH*100)}%</b> since joining`:''}</p>
+  const info=`<p class="sum" style="margin-bottom:4px">${[esc(b?b.name:'No batch'),esc(s.phone||''),esc(s.notes||'')].filter(Boolean).join('<br>')}</p>`, attendance=`<p class="sum">${att+miss?`<b>${att} of ${att+miss}</b> in ${shortMonth(m).slice(0,3)}`:''}${oH?`${att+miss?', ':''}<b>${Math.round(oA/oH*100)}%</b> since joining`:''}</p>
     <div class="cal" style="margin-bottom:18px">${['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(x=>`<div class="h">${x}</div>`).join('')}${cells.join('')}</div>
-    ${cells.some(c=>c.includes('<i>M</i>'))?'<p class="hint">M = make-up</p>':''}
-    <div class="card"><h2>Fees</h2>${fNote}${fees.length?'<div class="list">'+fees.join('')+'</div>':(Number(s.fee)>0&&curSt.k!=='notyet'?`<p class="hint">${waived.length?'No fees due.':'All fees paid.'}</p>`:'')}
+    ${cells.some(c=>c.includes('<i>M</i>'))?'<p class="hint">M = make-up</p>':''}`,
+    feeCard=`<div class="card"><h2>Fees</h2>${fNote}${fees.length?'<div class="list">'+fees.join('')+'</div>':(Number(s.fee)>0&&curSt.k!=='notyet'?`<p class="hint">${waived.length?'No fees due.':'All fees paid.'}</p>`:'')}
       ${pays.length?`<h3>Recent payments</h3><div class="list">${pays.map(p=>`<div class="item compact"><span class="grow"><b>${monthLabel(p.month)}</b>${paidMeta(s,p)}</span></div>`).join('')}</div>`:''}
       ${waived.length?`<h3>No fee</h3><div class="list">${waived.map(mm=>`<div class="item compact"><span class="grow"><b>${monthLabel(mm)}</b><small class="paidmeta"><span>No fee this month</span>${unwaiveLink(s,mm)}</small></span></div>`).join('')}</div>`:''}</div>`;
+  if(page){   // opened from a list: its own page. From Fees the payments come first
+    const from=stack[stack.length-1], att2=monthInput('h-month')+attendance;
+    return `<div class="page"><div class="pagebar"><button class="backbtn" data-act="page-back">${stepIcon(-1)}${TABNAME[from.tab]}</button><button class="btn sm text" data-act="student-edit" data-id="${esc(s.id)}">Edit</button></div>
+      <h2 class="ptitle">${esc(s.name)}${s.active?'':' <span class="pill">left</span>'}</h2>${info}${from.tab==='fees'?feeCard+'<div class="card">'+att2+'</div>':att2+feeCard}</div>`;
+  }
+  return bar(sel)+info+attendance+feeCard;
 }
+
+const viewStudent=()=>histStudent('',true);
 
 /* ---------- Students ---------- */
 function viewStudents(){
@@ -410,7 +417,7 @@ function viewReports(){
   const inc=received(m), fs=fyStart(m), fe=addMonth(fs,11);
   const fyTotal=state.payments.reduce((t,p)=>{const pm=(p.date||'').slice(0,7);return pm>=fs&&pm<=fe?t+(Number(p.amount)||0):t},0);
   const last12=[...Array(12)].map((_,i)=>addMonth(m,i-11)).map(x=>[x,received(x).total]), mx=Math.max(1,...last12.map(x=>x[1]));
-  let h=`<button class="link back" data-act="tab" data-id="settings">‹ Back to Settings</button>
+  let h=`<div class="pagebar"><button class="backbtn" data-act="page-back">${stepIcon(-1)}${TABNAME[(stack[stack.length-1]||{tab:'settings'}).tab]}</button></div>
     ${monthInput('r-month')}
     <div class="card"><h2>Money received</h2>
       <div class="stats" style="margin-bottom:6px"><div class="stat ok"><small>${monthLabel(m)}</small><b>${rupee(inc.total)}</b><small>${inc.n} payment${inc.n===1?'':'s'}${Object.keys(inc.by).length?' · '+Object.entries(inc.by).map(([k,v])=>`${esc(k)} ${rupee(v)}`).join(' · '):''}</small></div>
@@ -431,7 +438,8 @@ function viewSettings(){
   <div class="card"><h2>Fees</h2>
     <div class="bar"><label class="field"><span>Monthly fee (₹)</span><input id="set-fee" type="number" min="0" step="50" inputmode="numeric" value="${esc(state.defaultFee)}"></label>
     <label class="field"><span>Due on day</span><input id="set-due" type="number" min="1" max="28" inputmode="numeric" value="${esc(state.dueDay)}"></label></div>
-    ${state.students.some(x=>x.active&&Number(x.fee)!==Number(state.defaultFee))?`<button class="btn sm" data-act="apply-fee">Change all current students to ${rupee(state.defaultFee)}</button>`:''}</div>
+    ${state.students.some(x=>x.active&&Number(x.fee)!==Number(state.defaultFee))?`<button class="btn sm" data-act="apply-fee">Change all current students to ${rupee(state.defaultFee)}</button>`:''}
+    <label class="switch"><span>Payment sound</span><input type="checkbox" role="switch" id="set-sound"${soundOn()?' checked':''}></label></div>
   <div class="card"><h2>WhatsApp messages</h2>
     <details class="more" id="msgs"${ui.msgOpen?' open':''}><summary>Edit messages</summary>
     <h3 style="margin-top:4px">Fee reminder</h3>
@@ -496,7 +504,7 @@ const endDrag=e=>{
 navEl.addEventListener('pointerup',endDrag);navEl.addEventListener('pointercancel',endDrag);
 navEl.addEventListener('click',e=>{if(eatClick){e.stopPropagation();e.preventDefault();eatClick=false}},true);
 window.addEventListener('resize',()=>placePill(false));
-const VIEWS={today:viewToday,history:viewHistory,students:viewStudents,fees:viewFees,reports:viewReports,settings:viewSettings};
+const VIEWS={today:viewToday,history:viewHistory,students:viewStudents,fees:viewFees,reports:viewReports,settings:viewSettings,student:viewStudent};
 function gate(){
   const card=(t,p,a)=>`<div class="gate"><img src="icon-192.png" alt=""><h2>${t}</h2>${p?`<p>${p}</p>`:''}${a||''}</div>`;
   if(phase==='noconfig')return card('Not configured','This copy of the app has no Firebase settings (config.js).');
@@ -516,12 +524,46 @@ function render(){
   document.querySelector('nav').hidden=!ready;
   if(!ready){const g=gate();document.getElementById('main').innerHTML=g;setSplash(!g);return}
   setSplash(false);
-  const navTab=tab==='reports'?'settings':tab;
+  if(tab==='student'&&!studentById(ui.hStudent)&&stack.length){ownPops++;history.back();dropPage(false);return}
+  const navTab=stack.length?stack[0].tab:tab;
   document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.id===navTab));
   placePill(pillTab!==null&&pillTab!==navTab);pillTab=navTab;
   const mo=motion, was=mo==='fees'&&tab==='fees'&&!reduceMotion.matches?feeSnap():null;motion=null;
+  const slide=mo&&mo.page&&!reduceMotion.matches, copy=slide&&isPhone.matches?pageCopy():null;
+  document.body.classList.toggle('paged',!!stack.length);
   document.getElementById('main').innerHTML=migrateBanner()+VIEWS[tab]();
+  if(mo&&mo.page){window.scrollTo(0,mo.y||0);if(slide)slidePage(copy,mo.page)}
   playView(mo);const sl=slipNext;slipNext=null;const wait=sl?playSlip(sl):0;if(was)playFees(was,wait);
+}
+
+/* ---------- pages that slide in over a tab (a student, reports) and back out ---------- */
+// Each one is also a browser history entry, so the Android back button and the iPhone edge swipe go back too.
+const TABNAME={today:'Today',history:'History',students:'Students',fees:'Fees',settings:'Settings',reports:'Reports',student:'Student'};
+const stack=[];let ownPops=0;
+try{history.scrollRestoration='manual'}catch(e){}
+function pushPage(id){stack.push({tab,y:scrollY,student:ui.hStudent});history.pushState({page:id},'');tab=id;motion={page:1};render()}
+function dropPage(animate=true){const p=stack.pop();if(!p)return;tab=p.tab;if(p.tab==='student')ui.hStudent=p.student;motion=animate?{page:-1,y:p.y}:null;render();if(!animate)window.scrollTo(0,p.y)}
+function closePage(){if(!stack.length)return;ownPops++;history.back();dropPage()}
+addEventListener('popstate',e=>{if(ownPops){ownPops--;return}if(!stack.length)return;if(dlg.open)dlg.close();dropPage(!e.hasUAVisualTransition)});
+let slideEnd=null;
+// phone: the whole screen moves, like a native app. Wider screens: a short slide of the content
+function slidePage(was,dir){
+  const o={duration:380,easing:'cubic-bezier(.32,.72,0,1)'}, root=document.documentElement;
+  if(!was){mainEl.animate([{opacity:0,transform:`translateX(${dir*40}px)`},{opacity:1,transform:'none'}],{duration:240,easing:EASE});return}
+  if(slideEnd)slideEnd();
+  const hd=document.querySelector('header'), under=dir>0?[was]:[mainEl,hd], over=dir>0?mainEl:was;
+  root.classList.add('sliding');was.style.zIndex=dir>0?2:4;mainEl.classList.toggle('over',dir>0);document.body.append(was);
+  under.forEach(e=>e.animate(dir>0?[{transform:'none',filter:'brightness(1)'},{transform:'translateX(-28%)',filter:'brightness(.82)'}]:[{transform:'translateX(-28%)',filter:'brightness(.82)'},{transform:'none',filter:'brightness(1)'}],o));
+  const a=over.animate(dir>0?[{transform:'translateX(100%)'},{transform:'none'}]:[{transform:'none'},{transform:'translateX(100%)'}],{...o,fill:dir>0?'none':'forwards'});
+  slideEnd=()=>{slideEnd=null;a.onfinish=null;was.remove();root.classList.remove('sliding');mainEl.classList.remove('over')};
+  a.onfinish=slideEnd;
+}
+// a still copy of the screen being left, at its scroll position
+function pageCopy(){
+  const box=document.createElement('div');box.className='pagewas';box.inert=true;box.setAttribute('aria-hidden','true');
+  [document.querySelector('header'),mainEl].forEach(e=>{const r=e.getBoundingClientRect();if(!r.height||r.bottom<0)return;const c=e.cloneNode(true);
+    c.removeAttribute('id');c.querySelectorAll('[id]').forEach(x=>x.removeAttribute('id'));c.style.cssText=`position:absolute;margin:0;top:${r.top}px;left:${r.left}px;width:${r.width}px`;box.append(c)});
+  return box;
 }
 
 /* ---------- motion: only where it explains a change; off with reduced motion ---------- */
@@ -531,7 +573,21 @@ const feeSnap=()=>({rows:new Map([...mainEl.querySelectorAll('.fees [data-key]')
   owed:Number(mainEl.querySelector('.owed b')?.dataset.n), bar:mainEl.querySelector('.meter i')?.offsetWidth});
 // Saving a payment prints a small receipt and stamps it Paid. The payment is already stored; any tap or key skips it,
 // nothing waits for it, and payments in quick succession get a short version.
-let slipNext=null, slipLast=0, slipSkip=null;
+let slipNext=null, slipLast=0, slipSkip=null, audio=null;
+// an optional whoosh as the receipt leaves (Settings, off until switched on, remembered on this device)
+const soundOn=()=>lsGet('mudra-sound')==='1';
+function whoosh(after=0){
+  try{
+    if(navigator.audioSession)navigator.audioSession.type='ambient';   // don't stop her music
+    audio=audio||new (window.AudioContext||window.webkitAudioContext)();audio.resume();
+    const D=.42,t=audio.currentTime+after/1000,n=Math.ceil(audio.sampleRate*D),b=audio.createBuffer(1,n,audio.sampleRate),d=b.getChannelData(0);
+    for(let i=0;i<n;i++)d[i]=Math.random()*2-1;
+    const src=audio.createBufferSource(),f=audio.createBiquadFilter(),g=audio.createGain();src.buffer=b;f.type='bandpass';f.Q.value=.9;
+    f.frequency.setValueAtTime(380,t);f.frequency.exponentialRampToValueAtTime(2600,t+D*.6);f.frequency.exponentialRampToValueAtTime(1200,t+D);
+    g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.32,t+D*.42);g.gain.exponentialRampToValueAtTime(.0001,t+D);
+    src.connect(f).connect(g).connect(audio.destination);src.start(t);return src;
+  }catch(e){return null}
+}
 function playSlip({p,s,box}){
   if(slipSkip)slipSkip();
   const quick=Date.now()-slipLast<45000;slipLast=Date.now();
@@ -547,8 +603,9 @@ function playSlip({p,s,box}){
   go(q('em'),[{opacity:0,transform:'rotate(-24deg) scale(2.4)'},{opacity:1,transform:'rotate(-11deg) scale(.93)',offset:.72,easing:'ease-out'},{opacity:1,transform:'rotate(-11deg)'}],{duration:T.stamp,delay:T.at,easing:'cubic-bezier(.6,0,.9,.4)'});
   const hit=T.at+T.stamp*.72;
   q('.slipfall').animate([{transform:'none'},{transform:'translateY(5px) rotate(.8deg)'},{transform:'none'}],{duration:170,delay:hit,easing:'ease-out'});
+  const snd=soundOn()?whoosh(T.out-40):null;
   const buzz=setTimeout(()=>{try{navigator.vibrate&&navigator.vibrate(18)}catch(e){}},hit);
-  const end=()=>{if(slipSkip!==end)return;slipSkip=null;clearTimeout(buzz);el.remove();removeEventListener('pointerdown',end,true);removeEventListener('keydown',end,true);
+  const end=()=>{if(slipSkip!==end)return;slipSkip=null;clearTimeout(buzz);try{snd&&snd.stop()}catch(e){}el.remove();removeEventListener('pointerdown',end,true);removeEventListener('keydown',end,true);
     mainEl.getAnimations({subtree:true}).forEach(a=>{if(a.effect.getComputedTiming().progress===0||a.effect.getTiming().delay)a.finish()})};
   slipSkip=end;addEventListener('pointerdown',end,true);addEventListener('keydown',end,true);
   q('.slipfall').animate([{opacity:1,transform:'none'},{opacity:0,transform:'translateY(-45vh)'}],{duration:T.exit,delay:T.out,easing:'cubic-bezier(.5,0,1,.6)',fill:'forwards'}).onfinish=()=>{
@@ -693,7 +750,12 @@ function guardExtraClass(b){
   return confirm(`${b.name} doesn't usually meet on ${parse(ui.date).toLocaleDateString('en-IN',{weekday:'long'})}s (usual: ${days}).\n\nIf only one student came, cancel. On her usual class day, use ⋯ → "Attended another day".\n\nIs this an extra class for the whole batch?`);
 }
 const ACT={
-  tab:id=>{tab=id;render();window.scrollTo(0,0)},
+  tab:id=>{
+    if(id==='reports'){pushPage('reports');return}
+    if(stack.length&&id===stack[0].tab&&stack.length===1){closePage();return}   // the lit tab goes back to its list
+    if(stack.length){ownPops++;history.go(-stack.length);stack.length=0}
+    tab=id;render();window.scrollTo(0,0)},
+  'page-back':()=>closePage(),
   signin:()=>signIn(),
   signout:()=>{if(phase==='ready'&&!confirm('Sign out of Mudra on this device?'))return;doSignOut()},
   migrate:()=>{if(!confirm(`Upload ${legacy.students.length} students and their attendance and fees to your account?`))return;
@@ -706,7 +768,7 @@ const ACT={
   hist:id=>{ui.hist=id;render()},
   'toggle-arch':()=>{ui.showArchived=!ui.showArchived;render()},
   'open-class':d=>{ui.date=d;ui.batch=ui.hBatch;tab='today';render();window.scrollTo(0,0)},
-  'open-student':id=>{ui.hist='student';ui.hStudent=id;tab='history';render();window.scrollTo(0,0)},
+  'open-student':id=>{const was=ui.hStudent;ui.hStudent=id;pushPage('student');stack[stack.length-1].student=was},
   'batch-new':()=>batchForm(),
   'batch-edit':id=>batchForm(batchById(id)),
   'batch-delete':id=>{
@@ -726,7 +788,7 @@ const ACT={
     for(const k in state.attendance)state.attendance[k]=state.attendance[k].filter(x=>x!==id);
     for(const k in state.makeup)delete state.makeup[k][id];
     state.payments=state.payments.filter(p=>p.studentId!==id);
-    if(ui.hStudent===id){ui.hStudent=null;if(tab==='history')tab='students'}
+    if(ui.hStudent===id){ui.hStudent=null;if(tab==='student'){ownPops++;history.back();const p=stack.pop();tab=p.tab}}
     dlg.close();save();render();
   },
   toggle:id=>{
@@ -820,6 +882,7 @@ document.addEventListener('change',e=>{
   else if(t.id==='h-batch'){ui.hBatch=t.value;render()}
   else if(t.id==='h-student'){ui.hStudent=t.value;render()}
   else if(t.id==='s-arch'){ui.showArchived=t.checked;render()}
+  else if(t.id==='set-sound'){lsSet('mudra-sound',t.checked?'1':'0');if(t.checked)whoosh()}
   else if(t.id==='set-fee'){state.defaultFee=Math.max(0,Number(t.value)||0);save();render();toast('Default fee saved')}
   else if(t.id==='set-due'){state.dueDay=Math.min(28,Math.max(1,Math.round(Number(t.value)||15)));save();render();toast('Due day saved')}
   else if(t.id==='set-msg'){state.waTemplate=t.value.trim()||DEFAULT_MSG;save();toast('Message saved')}
