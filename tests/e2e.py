@@ -379,6 +379,15 @@ async def waive(b):
     await row.locator('text=1 earlier month unpaid').click(); await pg.wait_for_timeout(200)
     dues = "[...document.querySelectorAll('[data-act=pay]')].map(x=>x.dataset.m)"
     check('no fee: student page owes November only', await pg.evaluate(dues) == ['2026-11'], await pg.evaluate(dues))
+    # on a phone the month and amount stay on one line each, with the buttons underneath (they were once squashed beside them)
+    await pg.set_viewport_size({'width': 375, 'height': 800})
+    g = await pg.evaluate("(()=>{const f=document.querySelector('.feerow'),h=q=>f.querySelector(q).getBoundingClientRect();return {b:h('b').height,s:h('small').height,below:h('.actions').top>=h('small').bottom,over:document.documentElement.scrollWidth-innerWidth}})()")
+    check('student fees: readable on a phone', g['b'] < 30 and g['s'] < 30 and g['below'] and g['over'] <= 0, g)
+    # a payment can be undone here too
+    await pg.click('.feerow [data-act=pay]'); await pg.click('dialog button.primary'); await pg.wait_for_timeout(200)
+    paid = await pg.locator('[data-act=pay-undo]').count() == 1 and await pg.evaluate(dues) == []
+    await pg.click('[data-act=pay-undo]'); await pg.wait_for_timeout(200)
+    check('student fees: payment can be undone here', paid and await pg.evaluate(dues) == ['2026-11'], await pg.evaluate(dues))
     await pg.click('[data-act=waive]'); await pg.wait_for_timeout(200)
     check('no fee: works from the student page', (await get())['studios/mudra/students/wv']['waived'] == ['2026-11', '2026-12'] and await pg.evaluate(dues) == [])
     # editing the student must not lose it

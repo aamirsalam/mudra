@@ -193,6 +193,7 @@ function overdueMonths(s,upto){
 }
 const waiveLink=(s,m)=>`<button class="link u" data-act="waive" data-id="${esc(s.id)}" data-m="${esc(m)}">No fee this month</button>`;
 const unwaiveLink=(s,m)=>`<button class="link u" data-act="unwaive" data-id="${esc(s.id)}" data-m="${esc(m)}">Undo</button>`;
+const paidMeta=(s,p)=>`<small class="okt paidmeta"><span>${rupee(p.amount)} · ${esc(p.mode)} · ${dayMonth(p.date)}</span>${waNumber(s.phone)?`<button class="link u" data-act="receipt" data-id="${esc(p.id)}">Send receipt</button>`:''}<button class="link u" data-act="pay-undo" data-id="${esc(p.id)}">Undo</button></small>`;
 function feeChip(st){return{
   waived:'<span class="chip none">Waived</span>',
   paid:'<span class="chip ok">Paid</span>',free:'<span class="chip none">No fee</span>',na:'<span class="chip none">—</span>',
@@ -310,11 +311,11 @@ function histStudent(seg){
   // fees
   const st=feeStatus(s,m), over=overdueMonths(s,thisMonth);
   const curSt=feeStatus(s,thisMonth);
-  const feeRow=(mm,chip)=>`<div class="item"><span class="grow"><b>${monthLabel(mm)}</b><small class="paidmeta"><span>${rupee(s.fee)} · due ${fmtDate(dueDate(mm))}</span>${waiveLink(s,mm)}</small></span><span class="actions">${chip}${waNumber(s.phone)?`<button class="btn sm" data-act="remind" data-id="${esc(s.id)}" data-m="${mm}">Remind</button>`:''}<button class="btn primary sm" data-act="pay" data-id="${esc(s.id)}" data-m="${mm}">Mark paid</button></span></div>`;
+  const feeRow=(mm,late)=>`<div class="item feerow"><span class="grow"><b>${monthLabel(mm)}</b><small${late?' class="late"':''}>${rupee(s.fee)} · ${late?'overdue':'due '+dayMonth(dueDate(mm))}</small></span>${waiveLink(s,mm)}<span class="actions">${waNumber(s.phone)?`<button class="btn sm" data-act="remind" data-id="${esc(s.id)}" data-m="${esc(mm)}">Remind</button>`:''}<button class="btn primary sm" data-act="pay" data-id="${esc(s.id)}" data-m="${esc(mm)}">Mark paid</button></span></div>`;
   const pays=state.payments.filter(p=>p.studentId===s.id).sort((a,b)=>b.month.localeCompare(a.month)).slice(0,6);
   const fees=[];
-  over.forEach(mm=>fees.push(feeRow(mm,'<span class="chip due">Overdue</span>')));
-  if(curSt.k==='upcoming')fees.push(feeRow(thisMonth,feeChip(curSt)));
+  over.forEach(mm=>fees.push(feeRow(mm,true)));
+  if(curSt.k==='upcoming')fees.push(feeRow(thisMonth,false));
   const waived=(s.waived||[]).filter(mm=>feeStatus(s,mm).k==='waived').sort().reverse().slice(0,6);
   const fNote=curSt.k==='notyet'?`<p class="hint">First fee due on ${fmtDate(dueDate(curSt.f))}.</p>`:'';
 
@@ -327,8 +328,8 @@ function histStudent(seg){
       <div class="cal">${['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(x=>`<div class="h">${x}</div>`).join('')}${cells.join('')}</div>
       <div class="legend"><span class="la">Attended (${att})${cells.some(c=>c.includes('<i>M</i>'))?' · M = make-up':''}</span><span class="lm">Missed (${miss})</span>${hol?`<span class="lh">No class (${hol})</span>`:''}${nm?`<span class="ln">Class day, not marked (${nm})</span>`:''}</div></div>
     <div class="card"><h2>Fees</h2>${fNote}${fees.length?'<div class="list">'+fees.join('')+'</div>':(Number(s.fee)>0&&curSt.k!=='notyet'?`<p class="hint">${waived.length?'No fees due.':'All fees paid.'}</p>`:'')}
-      ${pays.length?`<h3>Recent payments</h3><div class="list">${pays.map(p=>`<div class="item compact"><span class="grow"><b>${monthLabel(p.month)}</b><small class="okt">${rupee(p.amount)} received ${fmtDate(p.date)} · ${esc(p.mode)}</small></span>${waNumber(s.phone)?`<button class="btn sm ghost" data-act="receipt" data-id="${esc(p.id)}">Receipt</button>`:''}<span class="chip ok">Paid</span></div>`).join('')}</div>`:''}
-      ${waived.length?`<h3>No fee</h3><div class="list">${waived.map(mm=>`<div class="item compact"><span class="grow"><b>${monthLabel(mm)}</b><small class="paidmeta">${unwaiveLink(s,mm)}</small></span>${feeChip({k:'waived'})}</div>`).join('')}</div>`:''}</div>`;
+      ${pays.length?`<h3>Recent payments</h3><div class="list">${pays.map(p=>`<div class="item compact"><span class="grow"><b>${monthLabel(p.month)}</b>${paidMeta(s,p)}</span></div>`).join('')}</div>`:''}
+      ${waived.length?`<h3>No fee</h3><div class="list">${waived.map(mm=>`<div class="item compact"><span class="grow"><b>${monthLabel(mm)}</b><small class="paidmeta"><span>No fee this month</span>${unwaiveLink(s,mm)}</small></span></div>`).join('')}</div>`:''}</div>`;
 }
 
 /* ---------- Students ---------- */
@@ -368,7 +369,7 @@ function viewFees(){
   const row=({s,st,earlier})=>{
     const isDue=st.k==='overdue'||st.k==='upcoming';
     const right=isDue?`${waNumber(s.phone)?`<button class="btn sm" data-act="remind" data-id="${esc(s.id)}" data-m="${esc(m)}">Remind</button>`:''}<button class="btn primary sm" data-act="pay" data-id="${esc(s.id)}" data-m="${esc(m)}">Mark paid</button>`:feeChip(st);
-    const sub=st.p?`<small class="okt paidmeta"><span>${rupee(st.p.amount)} · ${esc(st.p.mode)} · ${dayMonth(st.p.date)}</span>${waNumber(s.phone)?`<button class="link u" data-act="receipt" data-id="${esc(st.p.id)}">Send receipt</button>`:''}<button class="link u" data-act="pay-undo" data-id="${esc(st.p.id)}">Undo</button></small>`
+    const sub=st.p?paidMeta(s,st.p)
       :st.k==='notyet'?`<small>Joined ${fmtDate(s.joined)}</small>`:st.k==='waived'?`<small class="paidmeta"><span>No fee this month</span>${unwaiveLink(s,m)}</small>`
       :`<small class="paidmeta${st.k==='overdue'?' late':''}"><span>${rupee(s.fee)}${st.k==='overdue'?' · overdue':''}</span>${waiveLink(s,m)}</small>`;
     return `<div class="item${isDue?'':' compact'}"><span class="av">${esc(initials(s.name))}</span><span class="grow"><button class="link" data-act="open-student" data-id="${esc(s.id)}">${esc(s.name)}</button>${sub}${earlier?`<button class="link u" data-act="open-student" data-id="${esc(s.id)}">+ ${earlier} earlier month${earlier>1?'s':''} unpaid</button>`:''}</span><span class="actions">${right}</span></div>`;
