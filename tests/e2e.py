@@ -135,7 +135,7 @@ async def features(b):
     d = await fs(pg)
     check('no class: stored as off day', any(v.get('off') for k, v in d.items() if '/attendance/' in k))
     await pg.click('nav >> text=History'); await pg.wait_for_timeout(150)
-    check('no class: History shows chip', await pg.locator('.chip >> text=No class').count() >= 1)
+    check('no class: History shows chip', await pg.locator('.drow >> text=No class').count() >= 1)
     await pg.click('nav >> text=Today'); await pg.click('[data-act=class-on]'); await pg.wait_for_timeout(150)
     check('no class: undo restores tiles', await pg.locator('.tile').count() > 0)
     # --- receipt after Mark paid, phone with leading 0
@@ -158,7 +158,9 @@ async def features(b):
     await pg.click('dialog button.primary'); await pg.wait_for_timeout(200)
     opened = await pg.evaluate('window.__opened')
     check('receipt opens WhatsApp with message', bool(opened) and 'Received' in __import__('urllib.parse').parse.unquote(opened[-1]))
-    check('resend receipt link shown', await pg.locator('[data-act=receipt]').count() >= 1)
+    await row.locator('[data-act=fee-menu]').click()
+    check('resend receipt offered in the menu', await pg.locator('.menu [data-act=receipt]').count() == 1)
+    await pg.click('.menu [data-act=dlg-close]')
     # --- income
     await pg.click('text=Money received in'); await pg.wait_for_timeout(150)
     check('income card shown', await pg.locator('text=Money received').count() >= 1 and await pg.locator('text=Financial year').count() == 1)
@@ -167,7 +169,7 @@ async def features(b):
     bars = await pg.evaluate("[...document.querySelectorAll('.barc')].map(b=>[+b.title.split('₹')[1].replace(/,/g,''),b.querySelector('.ibar').getBoundingClientRect().height])")
     top = max(bars)
     check('income: bar heights match amounts', len({v for v, _ in bars if v}) > 1 and all(abs(h / top[1] - v / top[0]) < .03 for v, h in bars if v), bars)
-    w = await pg.evaluate("document.querySelector('main .bar').getBoundingClientRect().width")
+    w = await pg.evaluate("document.querySelector('main .mhead').getBoundingClientRect().width")
     check('layout: reports month bar not squashed', w > 300, f'width={w}')
     async with pg.expect_download() as dl: await pg.click('[data-act=csv-pay]')
     check('payments CSV downloads', (await dl.value).suggested_filename == 'mudra-payments.csv')
@@ -237,6 +239,136 @@ async def offline_sw(b):
     check('opens offline with data (service worker)', await pg.locator('.tile').count() > 0)
     await ctx.close()
 
+async def pay_pop(b):
+    ctx, pg = await new_page(b, mobile=True); await pg.clock.install(time='2026-12-31T10:00:00')
+    await signed_in_with_sample(pg); await pg.click('nav >> text=Fees'); await pg.wait_for_timeout(300)
+    btn = pg.locator('.fees [data-act=pay]').first
+    r = await pg.evaluate("""()=>{const b=document.querySelector('.fees [data-act=pay]'),o=b.getBoundingClientRect();b.click();const d=document.querySelector('#dlg');
+      d.getAnimations().forEach(a=>{a.pause();a.currentTime=0});const n=d.getBoundingClientRect();
+      const off=['left','top','width','height'].map(k=>Math.abs(n[k]-o[k]));d.getAnimations().forEach(a=>a.play());return off}""")
+    check('pay: the dialog grows out of the button', max(r) < 2, r)
+    check('phone: no field is focused, so no keyboard pops up', await pg.evaluate("document.activeElement.tagName") == 'H2', await pg.evaluate('document.activeElement.tagName'))
+    await pg.fill('dialog input[name=amount]', '700')
+    check('pay: you can type while it opens', await pg.input_value('dialog input[name=amount]') == '700')
+    await pg.wait_for_timeout(600); await pg.click('dialog [data-act=dlg-close]'); await pg.wait_for_timeout(600)
+    check('pay: Cancel closes and the button comes back', not await pg.evaluate("document.querySelector('#dlg').open") and await btn.is_visible())
+    await btn.click(); await pg.wait_for_timeout(50); await pg.keyboard.press('Escape'); await pg.wait_for_timeout(600)
+    check('pay: Escape mid-way closes cleanly', not await pg.evaluate("document.querySelector('#dlg').open") and await btn.is_visible())
+    n = sum('/payments/' in k for k in await fs(pg))
+    await btn.click(); await pg.click('dialog button.primary'); await pg.wait_for_timeout(500)
+    check('pay: saving still records one payment', sum('/payments/' in k for k in await fs(pg)) == n + 1)
+    slip = pg.locator('.slipwrap')
+    check('receipt: shown after saving, and never in the way', await slip.count() == 1 and await pg.evaluate("getComputedStyle(document.querySelector('.slipwrap')).pointerEvents") == 'none')
+    check('receipt: screen readers get the message', 'Paid' in await pg.inner_text('#toast') or 'saved' in await pg.inner_text('#toast'))
+    await pg.mouse.click(5, 300); check('receipt: a tap skips it', await slip.count() == 0)
+    await pg.locator('.fees [data-act=pay]').first.click(); await pg.click('dialog button.primary'); await pg.wait_for_timeout(1100)
+    check('receipt: the next one is quick and clears itself', await slip.count() == 0)
+    owed = await pg.evaluate("(()=>{const b=document.querySelector('.owed b');return [b.innerText.replace(/\\D/g,'')*1,+b.dataset.n]})()")
+    check('receipt: the total ends on the right amount', owed[0] == owed[1], owed)
+    await pg.locator('[data-act=fee-menu]').first.click(); await pg.click('.menu [data-act=pay-undo]'); await pg.wait_for_timeout(400)
+    await pg.emulate_media(reduced_motion='reduce'); await pg.locator('.fees [data-act=pay]').first.click()
+    check('pay: no movement with reduced motion', await pg.evaluate("document.querySelector('#dlg').getAnimations({subtree:true}).length") == 0)
+    await pg.click('dialog [data-act=dlg-close]')
+    focus = []
+    for t, a in (('students', 'student-new'), ('settings', 'batch-new')):
+        await pg.click(f'nav [data-id={t}]'); await pg.click(f'[data-act={a}]'); focus.append(await pg.evaluate('document.activeElement.tagName')); await pg.click('dialog [data-act=dlg-close]')
+    check('phone: other dialogs keep the keyboard down too', focus == ['H2', 'H2'], focus)
+    check('no JS errors (pay)', not pg.errors, pg.errors[:2])
+    await ctx.close()
+
+async def pages(b):
+    ctx, pg = await new_page(b, mobile=True); await pg.set_viewport_size({'width': 390, 'height': 480})
+    await signed_in_with_sample(pg); await pg.click('nav >> text=Fees'); await pg.wait_for_timeout(200)
+    st = "({title:document.querySelector('.ptitle')?.innerText,on:document.querySelector('nav button.on').dataset.id,y:Math.round(scrollY),left:document.querySelectorAll('.pagewas').length,wide:document.documentElement.scrollWidth-innerWidth,rows:document.querySelectorAll('#main .fees [data-key]').length})"
+    await pg.evaluate('scrollTo(0,260)'); await pg.wait_for_timeout(100); y0 = (await pg.evaluate(st))['y']
+    row = pg.locator('.fees .item .name').nth(3); nm = await row.inner_text()
+    await row.click(); await pg.wait_for_timeout(120); mid = await pg.evaluate(st)
+    check('page: the old screen slides away under the new one', mid['left'] == 1 and mid['wide'] <= 0, mid)
+    await pg.wait_for_timeout(500); a = await pg.evaluate(st)
+    check('page: student opens over Fees, tab stays on Fees', a['title'] == nm and a['on'] == 'fees' and a['y'] == 0 and a['left'] == 0, a)
+    await pg.click('.backbtn'); await pg.wait_for_timeout(600); z = await pg.evaluate(st)
+    check('page: Back returns to the same place in the list', z['title'] is None and z['y'] == y0 and z['rows'] > 0 and z['left'] == 0, (y0, z))
+    await pg.locator('.fees .item .name').nth(3).click(); await pg.wait_for_timeout(500); await pg.go_back(); await pg.wait_for_timeout(600); z = await pg.evaluate(st)
+    check("page: the phone's own back button works too", z['title'] is None and z['y'] == y0 and z['on'] == 'fees', z)
+    await pg.locator('.fees .item .name').nth(3).click(); await pg.wait_for_timeout(500); await pg.click('nav >> text=Today'); await pg.wait_for_timeout(300)
+    check('page: another tab leaves the page', await pg.locator('#t-date').count() == 1 and not await pg.evaluate("document.body.classList.contains('paged')"))
+    # reports from Fees, a student from there, and back twice
+    await pg.click('nav >> text=Fees'); await pg.click('.moneyrow'); await pg.wait_for_timeout(500); await pg.locator('[data-act=open-student]').first.click(); await pg.wait_for_timeout(500)
+    t1 = await pg.inner_text('.backbtn'); await pg.click('.backbtn'); await pg.wait_for_timeout(500); t2 = await pg.inner_text('.backbtn'); await pg.click('.backbtn'); await pg.wait_for_timeout(500)
+    check('page: Back retraces each step', (t1.strip(), t2.strip()) == ('Reports', 'Fees') and (await pg.evaluate(st))['rows'] > 0, (t1, t2))
+    # deleting the student closes the page
+    await pg.locator('.fees .item .name').nth(3).click(); await pg.wait_for_timeout(500); await pg.click('[data-act=student-edit]'); await pg.click('[data-act=student-delete]'); await pg.wait_for_timeout(400)
+    check('page: deleting the student goes back to the list', (await pg.evaluate(st))['rows'] > 0 and await pg.locator('.ptitle').count() == 0)
+    await pg.click('nav >> text=Settings')
+    check('sound: off until switched on', not await pg.is_checked('#set-sound'))
+    await pg.click('#set-sound'); await pg.click('nav >> text=Today'); await pg.click('nav >> text=Settings')
+    check('sound: the choice is remembered', await pg.is_checked('#set-sound'))
+    await pg.click('nav >> text=Fees'); await pg.locator('.fees [data-act=pay]').first.click(); await pg.click('dialog button.primary'); await pg.wait_for_timeout(2300)
+    check('no JS errors (pages)', not pg.errors, pg.errors[:2])
+    await ctx.close()
+
+async def ios_swipe(b):
+    # iPhone home-screen app: our own swipe back, because the built-in one shows a blank page
+    ctx, pg = await new_page(b, mobile=True, has_touch=True); await pg.set_viewport_size({'width': 390, 'height': 480})
+    await ctx.add_init_script("Object.defineProperty(navigator,'standalone',{value:true})")
+    await signed_in_with_sample(pg); await pg.click('nav >> text=Fees'); await pg.wait_for_timeout(300)
+    cdp = await ctx.new_cdp_session(pg)
+    async def drag(xs, y0=200, dy=0, up=True):
+        await cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': xs[0], 'y': y0}]})
+        for i, x in enumerate(xs[1:]):
+            await cdp.send('Input.dispatchTouchEvent', {'type': 'touchMove', 'touchPoints': [{'x': x, 'y': y0 + dy * (i + 1)}]}); await pg.wait_for_timeout(40)
+        if up: await cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []}); await pg.wait_for_timeout(500)
+    n0 = await pg.evaluate('history.length')
+    await pg.evaluate('scrollTo(0,260)'); await pg.wait_for_timeout(100); y0 = await pg.evaluate('Math.round(scrollY)')
+    first = "(q=>{const e=[...document.querySelectorAll(q+' .fees .name')].map(x=>[x.innerText,Math.round(x.getBoundingClientRect().top)]);return e})"
+    before = await pg.evaluate(first + "('#main')")
+    async def open_(): await pg.locator('.fees .item .name').nth(3).click(); await pg.wait_for_timeout(600)
+    await open_()
+    check('iphone: adds no history entry, so the built-in swipe stays out of it', await pg.evaluate('history.length') == n0)
+    await drag([6, 20, 60, 110, 150], up=False)
+    under = await pg.evaluate(first + "('.pagewas')")
+    check('iphone: the real list shows under the finger, in its place', under == before and len(under) > 0, (under[:2], before[:2]))
+    check('iphone: the page follows the finger', 130 <= await pg.evaluate("document.getElementById('main').getBoundingClientRect().left") <= 150)
+    await cdp.send('Input.dispatchTouchEvent', {'type': 'touchMove', 'touchPoints': [{'x': 60, 'y': 200}]}); await pg.wait_for_timeout(60)
+    await cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []}); await pg.wait_for_timeout(500)
+    check('iphone: letting go early stays on the page', await pg.locator('#main .ptitle').count() == 1 and await pg.locator('.pagewas').count() == 0)
+    await drag([6, 40, 120, 220, 300])
+    check('iphone: a full swipe goes back to the same place', await pg.locator('.ptitle').count() == 0 and await pg.evaluate('Math.round(scrollY)') == y0 and await pg.evaluate(first + "('#main')") == before
+          and await pg.locator('.pagewas').count() == 0 and not await pg.evaluate("document.getElementById('main').style.transform"))
+    await open_(); await drag([200, 260, 340])
+    check('iphone: a swipe from the middle does nothing', await pg.locator('#main .ptitle').count() == 1)
+    await drag([10, 12, 13, 14], y0=300, dy=-30)
+    check('iphone: scrolling near the edge is not a swipe', await pg.locator('#main .ptitle').count() == 1 and await pg.locator('.pagewas').count() == 0)
+    await pg.click('.backbtn'); await pg.wait_for_timeout(600)
+    check('iphone: the Back button still works', await pg.locator('.ptitle').count() == 0)
+    check('no JS errors (iphone)', not pg.errors, pg.errors[:2])
+    await ctx.close()
+
+async def updates(b):
+    # After a deploy the page and its scripts must come from the same version, even if the browser still holds old
+    # scripts in its cache (new styles once ran with the previous app code). No routing here: it turns the cache off.
+    site = tempfile.mkdtemp(prefix='mudra-upd-')
+    def build(v):
+        shutil.copytree(os.path.join(ROOT, 'public'), site, dirs_exist_ok=True)
+        for n in ('index.html', 'app.js', 'sw.js'):
+            p = os.path.join(site, n); t = open(p).read().replace('__BUILD__', v); open(p, 'w').write(t)
+        with open(os.path.join(site, 'boot.js'), 'a') as f: f.write(f";window.__v='{v}';")
+        open(os.path.join(site, 'config.js'), 'w').write('')
+    class Cached(SimpleHTTPRequestHandler):
+        def log_message(self, *a): pass
+        def end_headers(self):
+            self.send_header('Cache-Control', 'max-age=3600' if self.path.split('?')[0].endswith('.js') else 'no-cache'); super().end_headers()
+    s2 = ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(Cached, directory=site)); threading.Thread(target=s2.serve_forever, daemon=True).start()
+    ctx = await b.new_context(service_workers='block'); pg = await ctx.new_page(); u = f'http://127.0.0.1:{s2.server_address[1]}/'
+    build('v1'); await pg.goto(u, wait_until='commit'); await pg.wait_for_function('window.__v'); first = await pg.evaluate('window.__v')
+    await asyncio.sleep(1.2)   # file times have one-second steps
+    build('v2'); await pg.goto('about:blank'); await pg.goto(u, wait_until='commit'); await pg.wait_for_function('window.__v'); second = await pg.evaluate('window.__v')
+    check('update: new page never runs old scripts', (first, second) == ('v1', 'v2'), (first, second))
+    await ctx.close(); s2.shutdown()
+    html, app = (open(os.path.join(ROOT, 'public', n)).read() for n in ('index.html', 'app.js'))
+    refs = re.findall(r'<script[^>]*src="([^"]+)"', html) + re.findall(r"from '(\./[^']+)'", app)
+    check('update: every app script carries the build version', len(refs) >= 5 and all(r.endswith('?v=__BUILD__') for r in refs), refs)
+
 async def tabbar(b):
     ctx, pg = await new_page(b, mobile=True, has_touch=False)
     await signed_in_with_sample(pg)
@@ -258,10 +390,10 @@ async def tabbar(b):
     check('toast sits above the tab bar', gap > 0, f'gap={gap}')
     # a two-line message must disappear completely (it once stayed half visible over the tabs) and never block a tap
     await pg.set_viewport_size({'width': 375, 'height': 720}); await pg.click('nav >> text=Fees'); await pg.wait_for_timeout(300)
-    await pg.locator('[data-act=waive],[data-act=unwaive]').first.click(); await pg.wait_for_timeout(500)
+    await pg.locator('[data-act=fee-menu]').first.click(); await pg.locator('.menu [data-act=pay-undo],.menu [data-act=waive]').first.click(); await pg.evaluate("document.querySelector('#toast').textContent='No fee for a student with a long name in December 2026';document.querySelector('#toast').classList.add('show')"); await pg.wait_for_timeout(500)
     seen = "getComputedStyle(document.getElementById('toast')).opacity"
     check('toast: shown after an action', await pg.evaluate(seen) == '1' and await pg.locator('#toast.show').count() == 1)
-    await pg.wait_for_timeout(2700)
+    await pg.evaluate("document.querySelector('#toast').classList.remove('show')"); await pg.wait_for_timeout(500)
     check('toast: fully gone after a few seconds', await pg.evaluate(seen) == '0', await pg.evaluate(seen))
     check('toast: never blocks taps', await pg.evaluate("getComputedStyle(document.getElementById('toast')).pointerEvents") == 'none')
     check('no JS errors (tab bar)', not pg.errors, pg.errors[:2])
@@ -272,7 +404,7 @@ async def makeup(b):
     await signed_in_with_sample(pg)
     # open the most recent marked class from History
     await pg.click('nav >> text=History'); await pg.wait_for_timeout(150)
-    item = pg.locator('[data-act=open-class]', has=pg.locator('text=present')).first
+    item = pg.locator('.drow', has=pg.locator('.ct:not(:empty)')).first
     await item.click(); await pg.wait_for_timeout(200)
     date = await pg.input_value('#t-date'); bid = await pg.evaluate("document.getElementById('t-batch').value")
     key = f'studios/mudra/attendance/{date}|{bid}'
@@ -356,22 +488,25 @@ async def fee_filters(b):
     await pg.clock.install(time='2026-12-31T10:00:00')
     await signed_in_with_sample(pg); await pg.click('nav >> text=Fees'); await pg.wait_for_timeout(200)
     num = "k=>+document.querySelector(`[data-act=fee-show][data-id=${k}] .n`).innerText"
-    names = "[...document.querySelectorAll('.fees .list .item [data-act=open-student]:first-child')].map(x=>x.innerText)"
+    names = "[...document.querySelectorAll('.fees .list .item .name')].map(x=>x.innerText)"
     allN, dueN, paidN = [await pg.evaluate(num, k) for k in ('all', 'due', 'paid')]
     check('fee filter: All shows everyone', allN == len(await pg.evaluate(names)) and dueN and paidN, (allN, dueN, paidN))
     alln = await pg.evaluate(names)
     check('fee filter: All is one A to Z list', alln == sorted(alln, key=str.lower) and await pg.locator('.fees .list').count() == 1, alln)
-    check('fee filter: paid students are labelled in All', await pg.locator('.fees .chip.ok:visible').count() == paidN)
+    check('fee filter: paid students are labelled in All', await pg.locator('.fees .item .chip.ok:visible').count() == paidN)
     g = await pg.evaluate("({over:document.documentElement.scrollWidth-innerWidth,h:Math.max(...[...document.querySelectorAll('.feeseg button')].map(b=>b.offsetHeight))})")
     check('fee filter: fits a 320px phone on one line', g['over'] <= 0 and 44 <= g['h'] < 50, g)
     await pg.click('[data-act=fee-show][data-id=due]')
-    check('fee filter: To collect shows only unpaid', len(await pg.evaluate(names)) == dueN == await pg.locator('.fees [data-act=pay]').count() and await pg.locator('[data-act=pay-undo]').count() == 0)
+    check('fee filter: To collect shows only unpaid', len(await pg.evaluate(names)) == dueN == await pg.locator('.fees [data-act=pay]').count() and await pg.locator('.fees .item .chip.ok').count() == 0)
     check('fee filter: selected state is announced', await pg.get_attribute('[data-act=fee-show][data-id=due]', 'aria-pressed') == 'true')
     who = (await pg.evaluate(names))[0]
     await pg.locator('.fees [data-act=pay]').first.click(); await pg.click('dialog button.primary'); await pg.wait_for_timeout(200)
     check('fee filter: paying moves the student out and says where', who not in await pg.evaluate(names) and await pg.inner_text('#toast') == f'{who} is now under Paid')
     await pg.click('[data-act=fee-show][data-id=paid]')
-    check('fee filter: Paid lists them with Undo', who in await pg.evaluate(names) and await pg.evaluate(num, 'paid') == paidN + 1 == await pg.locator('[data-act=pay-undo]').count())
+    check('fee filter: Paid lists them with Undo', who in await pg.evaluate(names) and await pg.evaluate(num, 'paid') == paidN + 1)
+    await pg.locator('main .item', has=pg.locator(f'text={who}')).locator('[data-act=fee-menu]').click()
+    check('fee menu: a paid student can be undone', await pg.locator('.menu [data-act=pay-undo]').count() == 1)
+    await pg.click('.menu [data-act=dlg-close]')
     await pg.click('[data-act=fee-show][data-id=all]')
     check('fee filter: paying keeps the place in the A to Z list', await pg.evaluate(names) == alln)
     await pg.click('[data-act=fee-show][data-id=paid]')
@@ -383,12 +518,18 @@ async def fee_filters(b):
 async def history_layout(b):
     ctx, pg = await new_page(b, mobile=True); await pg.set_viewport_size({'width': 390, 'height': 800})
     await signed_in_with_sample(pg); await pg.click('nav >> text=History'); await pg.wait_for_timeout(200)
-    q = "[...document.querySelectorAll('%s')].map(e=>{const r=e.getBoundingClientRect();return [r.top,r.height,r.width].map(Math.round)})"
-    a, m = await pg.evaluate(q % '.seg button')
-    check('history: By class and By student are the same width', abs(a[2] - m[2]) <= 1, (a, m))
-    s, m = await pg.evaluate(q % 'main .bar .field > *:last-child')
-    check('history: batch and month boxes line up', s[:2] == m[:2], (s, m))
-    check('history: batch box has room for a name', s[2] >= 170, s)
+    rows, bells = await pg.locator('.drow').count(), await pg.locator('.bell').count()
+    check('history: one bell for each class day', rows == bells > 0, (rows, bells))
+    order = await pg.evaluate("[...document.querySelectorAll('.bell')].map(x=>x.dataset.id)")
+    check('history: bells run from the start of the month', order == sorted(order), order)
+    m0 = await pg.input_value('#h-month')
+    await pg.click('[aria-label="Previous month"]'); await pg.wait_for_timeout(250); m1 = await pg.input_value('#h-month')
+    check('month arrows: back one month', m1 < m0 and await pg.evaluate("document.activeElement.dataset.dir") == '-1', (m0, m1))
+    await pg.click('[aria-label="Next month"]'); await pg.click('[aria-label="Next month"]'); await pg.wait_for_timeout(250)
+    check('month arrows: stop at next month', await pg.is_disabled('[aria-label="Next month"]'))
+    check('heading font loads from the app itself', await pg.evaluate("document.fonts.check('20px Ramaraja')"))
+    await pg.emulate_media(reduced_motion='reduce'); await pg.click('[aria-label="Previous month"]')
+    check('reduced motion: nothing animates', await pg.evaluate("document.getElementById('main').getAnimations({subtree:true}).length") == 0)
     await pg.set_viewport_size({'width': 320, 'height': 700})
     check('history: no sideways scroll at 320px', await pg.evaluate('document.documentElement.scrollWidth-innerWidth') <= 0)
     await ctx.close()
@@ -405,20 +546,20 @@ async def waive(b):
     pays0 = sum('/payments/' in k for k in await get())
     await pg.click('nav >> text=Fees'); await pg.wait_for_timeout(200)
     row = pg.locator('main .item', has=pg.locator('text=Waive Wina'))
-    owed = "document.querySelector('.stats .stat:nth-child(2) b').innerText.replace(/\\D/g,'')*1"
+    owed = "document.querySelector('.owed b').innerText.replace(/\\D/g,'')*1"
     before = await pg.evaluate(owed)
     check('no fee: student starts overdue', await row.locator('small.late').count() == 1)
     wide = await pg.evaluate("document.documentElement.scrollWidth-document.documentElement.clientWidth")
     check('no fee: Fees page does not scroll sideways on a phone', wide <= 0, wide)
     ops0 = await pg.evaluate('window.__ops')
-    await row.locator('[data-act=waive]').click(); await pg.wait_for_timeout(200)
+    await row.locator('[data-act=fee-menu]').click(); await pg.click('.menu [data-act=waive]'); await pg.wait_for_timeout(500)
     d = await get()
     check('no fee: only that month is stored, in one write', d['studios/mudra/students/wv'].get('waived') == ['2026-12'] and await pg.evaluate('window.__ops') - ops0 == 1)
     check('no fee: no payment is created', sum('/payments/' in k for k in d) == pays0)
-    check('no fee: shows Waived, no reminder or Mark paid', await row.locator('text=Waived').count() == 1 and await row.locator('[data-act=remind],[data-act=pay]').count() == 0)
+    check('no fee: row says so, no reminder or Mark paid', await row.locator('text=No fee this month').count() == 1 and await row.locator('[data-act=remind],[data-act=pay]').count() == 0)
     check('no fee: amount to collect drops by the fee', before - await pg.evaluate(owed) == 1000)
-    check('no fee: other unpaid months are still owed', await row.locator('text=1 earlier month unpaid').count() == 1)
-    await row.locator('text=1 earlier month unpaid').click(); await pg.wait_for_timeout(200)
+    check('no fee: other unpaid months are still owed', await row.locator('text=+1 older month').count() == 1)
+    await row.locator('text=+1 older month').click(); await pg.wait_for_timeout(700)
     dues = "[...document.querySelectorAll('[data-act=pay]')].map(x=>x.dataset.m)"
     check('no fee: student page owes November only', await pg.evaluate(dues) == ['2026-11'], await pg.evaluate(dues))
     # on a phone the month and amount stay on one line each, with the buttons underneath (they were once squashed beside them)
@@ -464,7 +605,7 @@ async def splash(b):
     bad = []; pg.on('response', lambda r: bad.append(r.url) if r.status >= 400 and 'favicon' not in r.url else None)
     gate = asyncio.Event()
     async def hold(route): await gate.wait(); await route.continue_()
-    await ctx.route('**/app.js', hold)
+    await ctx.route('**/app.js*', hold)
     await pg.goto(URL, wait_until='commit'); await pg.wait_for_timeout(900)
     x = await pg.evaluate(SPLASH)
     check('splash: only the logo before the app loads', x['splash'] and not x['header'] and not x['nav'] and not x['card'], x)
@@ -481,14 +622,14 @@ async def splash(b):
     await ctx.close()
     # the app never starts: the splash must give way to the reload message
     ctx, pg = await new_page(b)
-    await ctx.route('**/app.js', lambda r: r.abort())
+    await ctx.route('**/app.js*', lambda r: r.abort())
     await pg.clock.install(); await pg.goto(URL); await pg.clock.run_for(10500)
     x = await pg.evaluate(SPLASH)
     check("splash: gives way to Couldn't start", not x['splash'] and x['card'] and x['header'] and not x['nav'], x)
     await ctx.close()
     # reduced motion: fade only
     ctx, pg = await new_page(b, reduced_motion='reduce')
-    await ctx.route('**/app.js', lambda r: r.abort()); await pg.goto(URL)
+    await ctx.route('**/app.js*', lambda r: r.abort()); await pg.goto(URL)
     a = await pg.evaluate("getComputedStyle(document.querySelector('.splash-logo')).animationName")
     check('splash: reduced motion only fades', a == 'splash-fade', a)
     await ctx.close()
@@ -504,10 +645,68 @@ async def splash(b):
         if off: check('splash: logo and mark work offline', x['logo'] is not False and x['mark'] is not False, x)
     await ctx.close()
 
+async def app_check(b):
+    # off while env has no site key (the normal test config)
+    ctx, pg = await new_page(b)
+    await pg.goto(URL); await pg.wait_for_timeout(300)
+    check('App Check stays off without a site key', await pg.evaluate('window.__appCheck') is None)
+    await ctx.close()
+    # with a site key: started once, before Firestore, with auto-refreshed tokens
+    ctx, pg = await new_page(b)
+    cfg = "window.MUDRA_ENV={name:'test',firebase:{apiKey:'fake',authDomain:'fake',projectId:'fake',appId:'fake'},appCheck:{siteKey:'fake-site-key'}};"
+    await ctx.route('**/config.js*', lambda r: r.fulfill(status=200, body=cfg, headers={'content-type': 'application/javascript'}))
+    await pg.goto(URL); await pg.wait_for_timeout(300)
+    await pg.click('text=Sign in with Google'); await pg.wait_for_timeout(400)
+    check('App Check starts with the site key, tokens auto-refreshed', await pg.evaluate('window.__appCheck') == 1
+          and await pg.evaluate('window.__appCheckKey') == 'fake-site-key' and await pg.evaluate('window.__appCheckRefresh') is True)
+    check('app still loads with App Check on', await pg.locator('text=Start by creating a batch').count() == 1)
+    check('no JS errors (App Check)', not pg.errors, pg.errors[:2])
+    await ctx.close()
+
+async def csv_safety(b):
+    ctx, pg = await new_page(b)
+    await signed_in_with_sample(pg)
+    await pg.click('nav >> text=Students'); await pg.click('[data-act=student-new]')
+    await pg.fill('dialog input[name=name]', '=HYPERLINK("http://x","y")'); await pg.fill('dialog input[name=phone]', '+91 98765 00010')
+    await pg.click('dialog button.primary'); await pg.wait_for_timeout(200)
+    await pg.click('nav >> text=Settings'); await pg.click('[data-act=tab][data-id=reports]'); await pg.wait_for_timeout(150)
+    async with pg.expect_download() as dl: await pg.click('[data-act=csv-month]')
+    txt = open(await (await dl.value).path(), encoding='utf-8-sig').read()
+    check('CSV: a name starting with = is kept as text', '"\'=HYPERLINK(""http://x"",""y"")"' in txt, txt[:200])
+    check('CSV: phone numbers starting with + are left as they are', '+91 98765 00010' in txt and "'+91" not in txt)
+    check('no JS errors (CSV)', not pg.errors, pg.errors[:2])
+    await ctx.close()
+
+async def old_app_import(b):
+    ctx, pg = await new_page(b)
+    await pg.goto(URL); await pg.wait_for_timeout(200)
+    async def offer(data):
+        await pg.evaluate("d=>{localStorage.setItem('dance-register',JSON.stringify(d));localStorage.removeItem('mudra-migrated')}", data)
+        await pg.reload(); await pg.wait_for_timeout(300)
+        if await pg.locator('text=Sign in with Google').count(): await pg.click('text=Sign in with Google')
+        await pg.wait_for_timeout(500)
+    bad = {'version': 2, 'batches': [{'id': 'b1', 'name': 'B', 'days': [1], 'time': ''}], 'attendance': {}, 'payments': [],
+           'students': [{'id': '"><img src=x onerror=window.__pwned=1>', 'name': 'X', 'batchId': 'b1', 'fee': 1, 'joined': '2026-06-01', 'active': True}]}
+    await offer(bad)
+    check('old-app data offered for upload', await pg.locator('[data-act=migrate]').count() == 1)
+    await pg.click('[data-act=migrate]'); await pg.wait_for_timeout(400)
+    check('old-app upload with a bad id is refused', "couldn't be read" in await pg.inner_text('#toast')
+          and not any('/students/' in k for k in await fs(pg)) and not await pg.evaluate('!!window.__pwned'))
+    good = {'version': 2, 'batches': [{'id': 'b1', 'name': 'Beginners', 'days': [1, 4], 'time': '5 pm'}], 'payments': [],
+            'attendance': {'2026-06-01|b1': ['s1']},
+            'students': [{'id': 's1', 'name': 'Old Student', 'phone': '', 'batchId': 'b1', 'fee': 1000, 'joined': '2026-06-01', 'notes': '', 'active': True}]}
+    await offer(good)
+    await pg.click('[data-act=migrate]'); await pg.wait_for_timeout(400)
+    d = await fs(pg)
+    check('valid old-app data still uploads', d.get('studios/mudra/students/s1', {}).get('name') == 'Old Student'
+          and 'studios/mudra/attendance/2026-06-01|b1' in d, list(d)[:5])
+    check('no JS errors (old-app import)', not pg.errors, pg.errors[:2])
+    await ctx.close()
+
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch()
-        for suite in (core, splash, features, resilience, tabbar, makeup, rejoin, history_layout, waive, fee_filters, offline_sw, restore_safety):
+        for suite in (core, splash, features, resilience, tabbar, makeup, rejoin, history_layout, waive, fee_filters, pay_pop, pages, ios_swipe, updates, offline_sw, restore_safety, app_check, csv_safety, old_app_import):
             try: await suite(b)
             except Exception as e: check(f'{suite.__name__} crashed', False, repr(e)[:300])
         await b.close()

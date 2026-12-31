@@ -2,12 +2,12 @@
 // __BUILD__ is replaced with the commit SHA by the deploy workflow, so every deploy gets a fresh cache.
 const CACHE = 'mudra-__BUILD__';
 const SDK = 'https://www.gstatic.com/firebasejs/10.14.1/';
-const FILES = ['./', './index.html', './app.js', './backup.js', './boot.js', './config.js', './manifest.json', './icon-192.png', './icon-512.png', './durlin.svg'];
-const SDK_FILES = ['firebase-app.js', 'firebase-auth.js', 'firebase-firestore.js'].map(f => SDK + f);
+const FILES = ['./', './index.html', './app.js', './appcheck.js', './backup.js', './boot.js', './config.js', './manifest.json', './icon-192.png', './icon-512.png', './durlin.svg', './ramaraja.woff2'];
+const SDK_FILES = ['firebase-app.js', 'firebase-auth.js', 'firebase-firestore.js', 'firebase-app-check.js'].map(f => SDK + f);
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => Promise.all([
-    c.addAll(FILES),
+    c.addAll(FILES.map(u => new Request(u, { cache: 'reload' }))),   // skip the browser cache, so the set always matches
     ...SDK_FILES.map(u => c.add(u).catch(() => {}))
   ])));
   self.skipWaiting();
@@ -33,7 +33,7 @@ self.addEventListener('fetch', e => {
           caches.open(CACHE).then(c => c.put(req, copy));
         }
         return res;
-      }).catch(() => caches.match(req, { ignoreSearch: true })
+      }).catch(() => caches.match(req).then(r => r || caches.match(req, { ignoreSearch: true }))
         .then(r => r || (req.mode === 'navigate' ? caches.match('./index.html') : null))
         .then(r => r || Response.error()))
     );

@@ -1,0 +1,7 @@
+# Weekly PRs when a pinned GitHub Action has a new release (the workflow pins actions by commit).
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

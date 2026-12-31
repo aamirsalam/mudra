@@ -84,6 +84,7 @@ It costs ₹0 to run (Firebase free Spark plan).
 ```
 public/                  ← everything that gets hosted
   index.html             the whole app (CSS + HTML + JS module)
+  appcheck.js            Firebase App Check (off until env/*.js has appCheck.siteKey; see docs/PROD-SETUP.md Part J)
   sw.js                  service worker (offline). __BUILD__ is replaced with the commit SHA on deploy
   manifest.json, icon-*.png, durlin.svg (mark on the start-up splash)
   config.js              GENERATED at deploy (copied from env/<target>.js) — git-ignored
@@ -154,7 +155,7 @@ feeStatus(s,m)  = paid | free | notyet | na | waived | overdue | upcoming
 
 ### Screens
 **Today** (tap to mark, change date to fix past) · **History** (by class: absentees and "not marked";
-by student: calendar, %, unpaid months) · **Students** · **Fees** (filter by All, A to Z / To collect / Paid; Mark paid, Remind, small undo link) · **Settings** (batches, fee, due day,
+by student: calendar, %, unpaid months) · **Students** · **Fees** (filter by All, A to Z / To collect / Paid; Mark paid, Remind, ⋮ for No fee this month, receipt and undo) · **Settings** (batches, fee, due day,
 WhatsApp message, Monthly report + CSV, backup, account; Restore/Erase tucked under *Advanced*). "Load sample data" appears **only in TEST**.
 
 The header shows a gold **TEST** tag in the test environment, so you never confuse it with prod.
@@ -256,7 +257,7 @@ git checkout main && git merge dev && git push   # → deploys to PROD
 - **Resilience**: "today" refreshes when the app is reopened (PWAs stay open for days); an empty offline cache shows "You're offline" instead of an empty account; listeners auto-resubscribe with backoff after errors; sign-out is blocked while offline or with unsynced changes; phone numbers starting with 0 work for WhatsApp.
 
 ### Tests (CI)
-`tests/e2e.py` runs the real app in Chromium against a fake Firebase (`tests/fake/`): sign-in gate, allowlist denial, sync, diff writes, search, settings, erase, migration, no-class, receipt, income, batch move, date rollover, offline cache, retry after errors, and offline start via the service worker. The **test** job in `deploy.yml` must pass before **deploy** runs; PRs to `main` run tests only.
+`tests/e2e.py` runs the real app in Chromium against a fake Firebase (`tests/fake/`): sign-in gate, allowlist denial, sync, diff writes, search, settings, erase, migration, no-class, receipt, income, batch move, date rollover, offline cache, retry after errors, offline start via the service worker, App Check start-up, safe CSV cells, and old-app import checks. The **test** job in `deploy.yml` must pass before **deploy** runs; PRs to `dev` and `main` run tests only.
 
 ```bash
 pip install playwright==1.63.0 && python -m playwright install chromium
@@ -297,3 +298,7 @@ If sign-in ever breaks after a Firebase SDK upgrade, check the browser console f
 - Automatic WhatsApp sending (paid Business API)
 - Per-class or term billing
 - Roles (e.g. a read-only helper account)
+
+## Look and motion
+Plain rows with dividers, the month as a heading (Ramaraja, self-hosted, licence in `public/ramaraja-OFL.txt`), and a bell per class day
+that fills with attendance. Motion only explains a change (a payment, a month step, a tab switch) and is off with reduced motion.
