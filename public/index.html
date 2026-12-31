@@ -16,7 +16,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 "Segoe UI",sys
 header{background:var(--head);color:#fff;padding:12px 20px;display:flex;align-items:center;gap:12px}
 header img{width:40px;height:40px;border-radius:10px}
 header h1{font-size:22px;margin:0;font-weight:700;letter-spacing:.02em;line-height:1.1}
-header small{opacity:.8;font-size:13px}
+header small{display:none}
 nav{position:sticky;top:0;z-index:5;background:var(--card);border-bottom:1px solid var(--line);display:flex;overflow-x:auto}
 .navpill{position:absolute;left:0;bottom:0;height:3px;width:0;border-radius:3px;background:var(--gold);pointer-events:none;z-index:0;will-change:transform,width}
 nav button{flex:1;min-width:84px;border:0;background:none;color:var(--muted);font:inherit;font-weight:600;padding:14px 10px;cursor:pointer;position:relative;z-index:1;transition:color .25s,transform .18s cubic-bezier(.3,1.4,.5,1);-webkit-tap-highlight-color:transparent}
@@ -30,9 +30,9 @@ input,select,textarea{font:inherit;font-size:16px;color:var(--ink);background:va
 .btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
 .btn.ghost{background:none}
 .btn.danger{color:var(--due);border-color:var(--due);background:none}
-.btn.sm{min-height:36px;padding:6px 12px;font-size:14px}
+.btn.sm{min-height:40px;padding:8px 14px;font-size:14px}
 .link{background:none;border:0;padding:0;font:inherit;color:var(--accent);font-weight:600;cursor:pointer;text-align:left}
-.link.u{text-decoration:underline;font-size:13px}
+.link.u{text-decoration:underline;text-underline-offset:2px;font-size:14px}
 .sub{color:var(--muted);margin:4px 0 14px}
 .warn{color:var(--due);font-weight:600}
 .countrow{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}
@@ -42,16 +42,17 @@ input,select,textarea{font:inherit;font-size:16px;color:var(--ink);background:va
 .tile{display:flex;flex-direction:column;align-items:center;gap:6px;padding:16px 10px;border-radius:16px;border:2px solid var(--line);background:var(--card);color:var(--ink);font:inherit;cursor:pointer;min-height:130px;transition:background .12s,border-color .12s}
 .tile{position:relative;user-select:none;-webkit-user-select:none}
 .tile .av{width:52px;height:52px;font-size:18px}
-.tmenu{position:absolute;top:4px;right:4px;width:36px;height:32px;border:0;border-radius:10px;background:none;color:var(--muted);font:inherit;font-size:20px;line-height:1;cursor:pointer;letter-spacing:1px}
+.tmenu{position:absolute;top:2px;right:2px;width:44px;height:40px;border:0;border-radius:10px;background:none;color:var(--muted);font:inherit;font-size:20px;line-height:1;cursor:pointer;letter-spacing:1px}
 .tmenu:hover,.tmenu:focus-visible{background:var(--tile)}
 .tile .nm{font-weight:600;text-align:center;line-height:1.2}
 .tile .st{font-size:12px;color:var(--muted)}
+.tile:not(.on) .st:empty{display:none}
 .tile.on{background:var(--ok-bg);border-color:var(--ok)}
 .tile.on .st{color:var(--ok);font-weight:700}
 .tile.on .av{background:var(--ok);color:#fff}
 .av{flex:none;width:42px;height:42px;border-radius:50%;background:var(--tile);color:var(--accent);display:grid;place-items:center;font-weight:700}
-.list{display:flex;flex-direction:column;gap:8px}
-.item{display:flex;align-items:center;gap:12px;padding:12px 14px;background:var(--card);border:1px solid var(--line);border-radius:14px;text-align:left;font:inherit;color:inherit;width:100%;flex-wrap:wrap}
+.list{display:flex;flex-direction:column;gap:10px}
+.item{display:flex;align-items:center;gap:12px;padding:14px 16px;background:var(--card);border:1px solid var(--line);border-radius:14px;text-align:left;font:inherit;color:inherit;width:100%;flex-wrap:wrap}
 button.item{cursor:pointer}
 .item small{display:block;color:var(--muted);font-size:13px}
 .item small.okt{color:var(--ok)}
@@ -84,6 +85,9 @@ th{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.04
 .pct{height:6px;background:var(--tile);border-radius:3px;margin-top:4px;overflow:hidden;min-width:60px}.pct i{display:block;height:100%;background:var(--gold)}
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--card)}
 .seg button{border:0;background:none;font:inherit;font-weight:600;padding:10px 16px;min-height:44px;color:var(--muted);cursor:pointer}
+.seg button{transition:background-color .12s,color .12s}
+.seg button:focus-visible{outline:2px solid var(--gold);outline-offset:-3px}
+.seg .n{font-variant-numeric:tabular-nums;font-weight:500;margin-left:2px}
 .seg button.on{background:var(--accent);color:var(--accent-ink)}
 .profile{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
 .profile .av{width:56px;height:56px;font-size:20px}
@@ -145,14 +149,32 @@ dialog{max-height:calc(100dvh - 32px);overflow:auto}
   .tiles{grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:8px}
   .tile{min-height:112px;padding:12px 6px}.tile .av{width:44px;height:44px;font-size:16px}
   .item{padding:10px 12px;gap:10px}
-  .actions{margin-left:0;width:100%;justify-content:flex-end}
+  .actions{margin-left:auto}
+  .feerow .grow{flex:1 0 auto}.feerow .actions{width:100%}.feerow .actions .btn{flex:1}
+  .fees .av{display:none}
+  .fees .item{flex-wrap:nowrap}
+  .fees .actions{flex-wrap:nowrap}
+  .fees .actions .chip{display:none}
+  .fees.all .actions .chip.ok{display:inline-block}
   .stats{grid-template-columns:1fr 1fr;gap:8px}.stat{padding:10px 12px}.stat b{font-size:20px}
-  .seg{width:100%}.seg button{flex:1}
+  .seg{width:100%}.seg button{flex:1 1 0;padding:10px 8px;white-space:nowrap}.feeseg button{flex:1 1 auto}
   .cal{gap:4px}.cal .d{min-height:42px;font-size:13px}
   .banner{font-size:14px}
 }
 nav[hidden]{display:none!important}
+.item small.late{color:var(--due);font-weight:600}
+.item small.paidmeta{display:flex;gap:4px 14px;flex-wrap:wrap;align-items:center}
+.feerow>.link.u,.paidmeta .link.u{color:var(--muted);font-weight:600}
+.subtle{color:var(--muted);font-size:14px}
+.feebar{align-items:flex-end}.feebar .subtle{padding-bottom:12px;white-space:nowrap}
+.moneyrow{margin-bottom:14px;min-height:48px;flex-wrap:nowrap}.moneyrow b{font-weight:600}.moneyrow .amt{font-variant-numeric:tabular-nums}
+.feeseg{margin-bottom:12px}.feenote{text-align:center;padding:20px 0}
+details.more{margin-top:8px}details.more summary{cursor:pointer;list-style:none;font-weight:600;color:var(--accent);padding:10px 0;min-height:44px}
+details.more summary::-webkit-details-marker{display:none}
+details.more summary::after{content:" ›";}details.more[open] summary::after{content:" ⌄";}
 .field.month{min-width:190px;flex:0 1 220px}
+.bar input,.bar select{height:46px}.bar select{text-overflow:ellipsis}
+@media (max-width:640px){.bar>.field.month{min-width:0;flex:0 0 176px}.bar>.field.grow{flex:1 1 170px}}
 .sect{font-size:13px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;margin:18px 2px 8px}
 .sect:first-of-type{margin-top:6px}
 .item.compact{padding:10px 14px}
@@ -166,8 +188,8 @@ details.adv summary::-webkit-details-marker{display:none}
 .gate img{width:72px;height:72px;border-radius:16px}
 .gate h2{margin:14px 0 6px}.gate h2+.btn{margin-top:12px}.gate p{color:var(--muted);margin:0 0 18px}
 .envtag{background:var(--gold);color:#2a1a14;font-size:11px;font-weight:800;padding:2px 8px;border-radius:6px;margin-left:8px;vertical-align:middle;letter-spacing:.06em}
-#toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,140px);background:var(--ink);color:var(--bg);padding:12px 18px;border-radius:12px;transition:transform .25s;z-index:20;font-weight:600;max-width:calc(100vw - 32px)}
-#toast.show{transform:translate(-50%,0)}
+#toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,24px);opacity:0;pointer-events:none;background:var(--ink);color:var(--bg);padding:12px 18px;border-radius:12px;transition:transform .25s,opacity .2s;z-index:20;font-weight:600;max-width:calc(100vw - 32px)}
+#toast.show{transform:translate(-50%,0);opacity:1}
 @media (max-width:640px){#toast{bottom:calc(98px + env(safe-area-inset-bottom))}}
 /* Start-up splash: shown from the first paint until body.splashing is removed (app.js, or boot.js if the app never starts) */
 .splash{display:none;position:fixed;inset:0;place-items:center;background:var(--bg);z-index:5}

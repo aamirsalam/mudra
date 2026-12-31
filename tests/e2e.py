@@ -107,6 +107,7 @@ async def core(b):
     await pg.evaluate("window.confirm=window.__realConfirm")
     # settings
     await pg.click('nav >> text=Settings')
+    await pg.click('#msgs summary')
     await pg.fill('#set-msg', 'Hi {name} {amount}'); await pg.dispatch_event('#set-msg', 'change'); await pg.wait_for_timeout(100)
     check('reminder template synced', (await fs(pg))['studios/mudra'].get('waTemplate') == 'Hi {name} {amount}')
     await pg.fill('#set-receipt', 'Got {amount} for {month}'); await pg.dispatch_event('#set-receipt', 'change'); await pg.wait_for_timeout(100)
@@ -255,6 +256,14 @@ async def tabbar(b):
     await pg.wait_for_timeout(2600); await pg.evaluate("document.querySelector('#toast').classList.add('show')"); await pg.wait_for_timeout(350)
     gap = await pg.evaluate("document.querySelector('nav').getBoundingClientRect().top-document.querySelector('#toast').getBoundingClientRect().bottom")
     check('toast sits above the tab bar', gap > 0, f'gap={gap}')
+    # a two-line message must disappear completely (it once stayed half visible over the tabs) and never block a tap
+    await pg.set_viewport_size({'width': 375, 'height': 720}); await pg.click('nav >> text=Fees'); await pg.wait_for_timeout(300)
+    await pg.locator('[data-act=waive],[data-act=unwaive]').first.click(); await pg.wait_for_timeout(500)
+    seen = "getComputedStyle(document.getElementById('toast')).opacity"
+    check('toast: shown after an action', await pg.evaluate(seen) == '1' and await pg.locator('#toast.show').count() == 1)
+    await pg.wait_for_timeout(2700)
+    check('toast: fully gone after a few seconds', await pg.evaluate(seen) == '0', await pg.evaluate(seen))
+    check('toast: never blocks taps', await pg.evaluate("getComputedStyle(document.getElementById('toast')).pointerEvents") == 'none')
     check('no JS errors (tab bar)', not pg.errors, pg.errors[:2])
     await ctx.close()
 
@@ -341,6 +350,105 @@ async def rejoin(b):
         check(f're-join {day}: same-day mis-tap adds no break', doc['active'] and len(doc.get('breaks', [])) == 1, doc)
         check(f'no JS errors (re-join {day})', not pg.errors, pg.errors[:2])
         await ctx.close()
+
+async def fee_filters(b):
+    ctx, pg = await new_page(b, mobile=True); await pg.set_viewport_size({'width': 320, 'height': 700})
+    await pg.clock.install(time='2026-12-31T10:00:00')
+    await signed_in_with_sample(pg); await pg.click('nav >> text=Fees'); await pg.wait_for_timeout(200)
+    num = "k=>+document.querySelector(`[data-act=fee-show][data-id=${k}] .n`).innerText"
+    names = "[...document.querySelectorAll('.fees .list .item [data-act=open-student]:first-child')].map(x=>x.innerText)"
+    allN, dueN, paidN = [await pg.evaluate(num, k) for k in ('all', 'due', 'paid')]
+    check('fee filter: All shows everyone', allN == len(await pg.evaluate(names)) and dueN and paidN, (allN, dueN, paidN))
+    alln = await pg.evaluate(names)
+    check('fee filter: All is one A to Z list', alln == sorted(alln, key=str.lower) and await pg.locator('.fees .list').count() == 1, alln)
+    check('fee filter: paid students are labelled in All', await pg.locator('.fees .chip.ok:visible').count() == paidN)
+    g = await pg.evaluate("({over:document.documentElement.scrollWidth-innerWidth,h:Math.max(...[...document.querySelectorAll('.feeseg button')].map(b=>b.offsetHeight))})")
+    check('fee filter: fits a 320px phone on one line', g['over'] <= 0 and 44 <= g['h'] < 50, g)
+    await pg.click('[data-act=fee-show][data-id=due]')
+    check('fee filter: To collect shows only unpaid', len(await pg.evaluate(names)) == dueN == await pg.locator('.fees [data-act=pay]').count() and await pg.locator('[data-act=pay-undo]').count() == 0)
+    check('fee filter: selected state is announced', await pg.get_attribute('[data-act=fee-show][data-id=due]', 'aria-pressed') == 'true')
+    who = (await pg.evaluate(names))[0]
+    await pg.locator('.fees [data-act=pay]').first.click(); await pg.click('dialog button.primary'); await pg.wait_for_timeout(200)
+    check('fee filter: paying moves the student out and says where', who not in await pg.evaluate(names) and await pg.inner_text('#toast') == f'{who} is now under Paid')
+    await pg.click('[data-act=fee-show][data-id=paid]')
+    check('fee filter: Paid lists them with Undo', who in await pg.evaluate(names) and await pg.evaluate(num, 'paid') == paidN + 1 == await pg.locator('[data-act=pay-undo]').count())
+    await pg.click('[data-act=fee-show][data-id=all]')
+    check('fee filter: paying keeps the place in the A to Z list', await pg.evaluate(names) == alln)
+    await pg.click('[data-act=fee-show][data-id=paid]')
+    await pg.fill('#f-month', '2027-01'); await pg.dispatch_event('#f-month', 'change'); await pg.wait_for_timeout(150)
+    check('fee filter: empty Paid says so', await pg.locator('text=No payments for this month yet.').count() == 1)
+    check('no JS errors (fee filter)', not pg.errors, pg.errors[:2])
+    await ctx.close()
+
+async def history_layout(b):
+    ctx, pg = await new_page(b, mobile=True); await pg.set_viewport_size({'width': 390, 'height': 800})
+    await signed_in_with_sample(pg); await pg.click('nav >> text=History'); await pg.wait_for_timeout(200)
+    q = "[...document.querySelectorAll('%s')].map(e=>{const r=e.getBoundingClientRect();return [r.top,r.height,r.width].map(Math.round)})"
+    a, m = await pg.evaluate(q % '.seg button')
+    check('history: By class and By student are the same width', abs(a[2] - m[2]) <= 1, (a, m))
+    s, m = await pg.evaluate(q % 'main .bar .field > *:last-child')
+    check('history: batch and month boxes line up', s[:2] == m[:2], (s, m))
+    check('history: batch box has room for a name', s[2] >= 170, s)
+    await pg.set_viewport_size({'width': 320, 'height': 700})
+    check('history: no sideways scroll at 320px', await pg.evaluate('document.documentElement.scrollWidth-innerWidth') <= 0)
+    await ctx.close()
+
+async def waive(b):
+    # "No fee this month": a student who missed the whole month, without a fake payment
+    ctx, pg = await new_page(b, mobile=True)
+    await pg.clock.install(time='2026-12-31T10:00:00')
+    await signed_in_with_sample(pg)
+    bid = next(k.split('/')[-1] for k in await fs(pg) if '/batches/' in k)
+    stu = {'name': 'Waive Wina', 'phone': '9876500001', 'batchId': bid, 'fee': 1000, 'joined': '2026-11-01', 'notes': '', 'active': True}
+    await pg.evaluate("s=>window.__fakeRemote('studios/mudra/students/wv',s)", stu)
+    get = lambda: fs(pg)
+    pays0 = sum('/payments/' in k for k in await get())
+    await pg.click('nav >> text=Fees'); await pg.wait_for_timeout(200)
+    row = pg.locator('main .item', has=pg.locator('text=Waive Wina'))
+    owed = "document.querySelector('.stats .stat:nth-child(2) b').innerText.replace(/\\D/g,'')*1"
+    before = await pg.evaluate(owed)
+    check('no fee: student starts overdue', await row.locator('small.late').count() == 1)
+    wide = await pg.evaluate("document.documentElement.scrollWidth-document.documentElement.clientWidth")
+    check('no fee: Fees page does not scroll sideways on a phone', wide <= 0, wide)
+    ops0 = await pg.evaluate('window.__ops')
+    await row.locator('[data-act=waive]').click(); await pg.wait_for_timeout(200)
+    d = await get()
+    check('no fee: only that month is stored, in one write', d['studios/mudra/students/wv'].get('waived') == ['2026-12'] and await pg.evaluate('window.__ops') - ops0 == 1)
+    check('no fee: no payment is created', sum('/payments/' in k for k in d) == pays0)
+    check('no fee: shows Waived, no reminder or Mark paid', await row.locator('text=Waived').count() == 1 and await row.locator('[data-act=remind],[data-act=pay]').count() == 0)
+    check('no fee: amount to collect drops by the fee', before - await pg.evaluate(owed) == 1000)
+    check('no fee: other unpaid months are still owed', await row.locator('text=1 earlier month unpaid').count() == 1)
+    await row.locator('text=1 earlier month unpaid').click(); await pg.wait_for_timeout(200)
+    dues = "[...document.querySelectorAll('[data-act=pay]')].map(x=>x.dataset.m)"
+    check('no fee: student page owes November only', await pg.evaluate(dues) == ['2026-11'], await pg.evaluate(dues))
+    # on a phone the month and amount stay on one line each, with the buttons underneath (they were once squashed beside them)
+    await pg.set_viewport_size({'width': 375, 'height': 800})
+    # a wider fallback font (as on some phones and in CI) must not wrap them either
+    await pg.add_style_tag(content='.feerow b,.feerow small{letter-spacing:.06em}')
+    g = await pg.evaluate("(()=>{const f=document.querySelector('.feerow'),h=q=>f.querySelector(q).getBoundingClientRect();return {b:h('b').height,s:h('small').height,below:h('.actions').top>=h('small').bottom,over:document.documentElement.scrollWidth-innerWidth}})()")
+    check('student fees: readable on a phone', g['b'] < 30 and g['s'] < 30 and g['below'] and g['over'] <= 0, g)
+    # a payment can be undone here too
+    await pg.click('.feerow [data-act=pay]'); await pg.click('dialog button.primary'); await pg.wait_for_timeout(200)
+    paid = await pg.locator('[data-act=pay-undo]').count() == 1 and await pg.evaluate(dues) == []
+    await pg.click('[data-act=pay-undo]'); await pg.wait_for_timeout(200)
+    check('student fees: payment can be undone here', paid and await pg.evaluate(dues) == ['2026-11'], await pg.evaluate(dues))
+    await pg.click('[data-act=waive]'); await pg.wait_for_timeout(200)
+    check('no fee: works from the student page', (await get())['studios/mudra/students/wv']['waived'] == ['2026-11', '2026-12'] and await pg.evaluate(dues) == [])
+    # editing the student must not lose it
+    await pg.click('[data-act=student-edit]'); await pg.fill('textarea[name=notes]', 'x'); await pg.click('dialog button.primary'); await pg.wait_for_timeout(200)
+    check('no fee: survives editing the student', (await get())['studios/mudra/students/wv'].get('waived') == ['2026-11', '2026-12'])
+    await pg.click('nav >> text=Students'); await pg.wait_for_timeout(150)
+    check('no fee: no "Fee due" in the student list', await pg.locator("[data-act=open-student][data-id=wv] .chip.due").count() == 0)
+    # the next month is billed as usual
+    await pg.clock.set_system_time('2027-01-16T10:00:00')
+    await pg.evaluate("document.dispatchEvent(new Event('visibilitychange'))"); await pg.wait_for_timeout(200)
+    await pg.click("[data-act=open-student][data-id=wv]"); await pg.wait_for_timeout(200)
+    check('no fee: January is billed normally', await pg.evaluate(dues) == ['2027-01'], await pg.evaluate(dues))
+    # undo both
+    for _ in range(2): await pg.locator('[data-act=unwaive]').first.click(); await pg.wait_for_timeout(200)
+    check('no fee: undo brings the dues back', 'waived' not in (await get())['studios/mudra/students/wv'] and await pg.evaluate(dues) == ['2026-11', '2026-12', '2027-01'], await pg.evaluate(dues))
+    check('no JS errors (no fee)', not pg.errors, pg.errors[:2])
+    await ctx.close()
 
 SPLASH = """(()=>{const v=q=>{const e=document.querySelector(q);return !!e&&getComputedStyle(e).display!=='none'&&e.getClientRects().length>0};
   const i=document.querySelector('.splash-logo'),d=document.querySelector('.splash-by img'),r=i&&i.getBoundingClientRect();
@@ -457,7 +565,7 @@ async def old_app_import(b):
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch()
-        for suite in (core, splash, features, resilience, tabbar, makeup, rejoin, offline_sw, restore_safety, app_check, csv_safety, old_app_import):
+        for suite in (core, splash, features, resilience, tabbar, makeup, rejoin, history_layout, waive, fee_filters, offline_sw, restore_safety, app_check, csv_safety, old_app_import):
             try: await suite(b)
             except Exception as e: check(f'{suite.__name__} crashed', False, repr(e)[:300])
         await b.close()

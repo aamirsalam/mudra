@@ -81,3 +81,11 @@ test('keeps the months a student was away, and rejects bad dates in them', () =>
   d.students[0].breaks = [{ from: 'x', to: '2026-12-10' }];
   assert.throws(() => sanitizeBackup(d, defaults), /Invalid break date/);
 });
+
+test('keeps months with no fee, and refuses a malformed one', () => {
+  const file = waived => ({ batches: [{ id: 'b1', name: 'B', days: [1], time: '' }],
+    students: [{ id: 's1', name: 'A', batchId: 'b1', fee: 1000, joined: '2026-06-01', active: true, waived }] });
+  assert.deepEqual(sanitizeBackup(file(['2026-12', '2026-12', '2026-11']), defaults).students[0].waived, ['2026-12', '2026-11']);
+  assert.equal('waived' in sanitizeBackup(file(undefined), defaults).students[0], false);
+  assert.throws(() => sanitizeBackup(file(['"><img src=x>']), defaults));
+});
