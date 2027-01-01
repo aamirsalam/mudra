@@ -402,6 +402,7 @@ async def tabbar(b):
 
 async def makeup(b):
     ctx, pg = await new_page(b, mobile=True)
+    await pg.clock.install(time='2026-12-31T10:00:00')   # a fixed day: early in a month there are no classes to check yet
     await signed_in_with_sample(pg)
     # open the most recent marked class from History
     await pg.click('nav >> text=History'); await pg.wait_for_timeout(150)
@@ -518,6 +519,7 @@ async def fee_filters(b):
 
 async def history_layout(b):
     ctx, pg = await new_page(b, mobile=True); await pg.set_viewport_size({'width': 390, 'height': 800})
+    await pg.clock.install(time='2026-12-31T10:00:00')
     await signed_in_with_sample(pg); await pg.click('nav >> text=History'); await pg.wait_for_timeout(200)
     rows, bells = await pg.locator('.drow').count(), await pg.locator('.bell').count()
     check('history: one bell for each class day', rows == bells > 0, (rows, bells))
@@ -745,10 +747,40 @@ async def demo_data(b):
           and not any('/students/' in k for k in await fs(pg)))
     await ctx.close()
 
+async def all_absent(b):
+    ctx, pg = await new_page(b, mobile=True)
+    await pg.clock.install(time='2026-12-31T10:00:00')   # a fixed day: early in a month there are no classes to check yet
+    await signed_in_with_sample(pg)
+    await pg.select_option('#t-batch', label='Seniors')
+    # Seniors meet Wed and Sat: last week's Wednesday, set to "not marked" first
+    day, off = await pg.evaluate("""()=>{const f=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+        const d=new Date();d.setDate(d.getDate()-7);while(d.getDay()!==3)d.setDate(d.getDate()-1);const o=new Date(d);o.setDate(o.getDate()-1);return [f(d),f(o)]}""")
+    async def go(d):
+        await pg.fill('#t-date', d); await pg.dispatch_event('#t-date', 'change'); await pg.wait_for_timeout(300)
+    await go(day)
+    if await pg.locator('[data-act=clear-day]').count(): await pg.click('[data-act=clear-day]'); await pg.wait_for_timeout(300)
+    check('Mark all absent offered on an unmarked class day', await pg.locator('[data-act=all-absent]').count() == 1)
+    for w in (320, 360, 412):
+        await pg.set_viewport_size({'width': w, 'height': 800}); await pg.wait_for_timeout(100)
+        check(f'Today buttons fit at {w}px', not await pg.evaluate('document.documentElement.scrollWidth>innerWidth'))
+        if os.environ.get('SHOTS'): await pg.screenshot(path=f"{os.environ['SHOTS']}/absent-{w}.png")
+    await pg.click('[data-act=all-absent]'); await pg.wait_for_timeout(300)
+    if os.environ.get('SHOTS'): await pg.screenshot(path=f"{os.environ['SHOTS']}/absent-done.png")
+    rec = [v for k, v in (await fs(pg)).items() if f'/attendance/{day}|' in k and v['batchId'] == await pg.input_value('#t-batch')]
+    check('everyone absent is saved as a held class', len(rec) == 1 and rec[0]['present'] == [] and not rec[0].get('off'), rec)
+    check('all-absent button goes once marked', await pg.locator('[data-act=all-absent]').count() == 0
+          and (await pg.inner_text('.count')).startswith('0 /'))
+    await pg.click('[data-act=clear-day]'); await pg.wait_for_timeout(300)
+    check('Remove class undoes it', await pg.locator('[data-act=all-absent]').count() == 1)
+    await go(off)
+    check('not offered on a day the batch does not meet', await pg.locator('[data-act=all-absent]').count() == 0)
+    check('no JS errors (all absent)', not pg.errors, pg.errors[:2])
+    await ctx.close()
+
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch()
-        for suite in (core, splash, features, resilience, tabbar, makeup, rejoin, history_layout, waive, fee_filters, pay_pop, pages, ios_swipe, updates, offline_sw, restore_safety, app_check, csv_safety, old_app_import, demo_data):
+        for suite in (core, splash, features, resilience, tabbar, makeup, rejoin, history_layout, waive, fee_filters, pay_pop, pages, ios_swipe, updates, offline_sw, restore_safety, app_check, csv_safety, old_app_import, demo_data, all_absent):
             try: await suite(b)
             except Exception as e: check(f'{suite.__name__} crashed', False, repr(e)[:300])
         await b.close()

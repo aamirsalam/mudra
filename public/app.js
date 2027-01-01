@@ -249,7 +249,7 @@ function viewToday(){
   if(!list.length)return h+empty('No students in this batch yet','','<button class="btn primary" data-act="student-new">Add a student</button>');
   const n=list.filter(s=>present.has(s.id)).length;
   h+=`<div class="countrow"><div class="count"><b>${n}</b> / ${list.length} present ${rec?'':'<span class="pill">tap names to mark</span>'}</div>
-    <div class="row"><button class="btn" data-act="all-present">Mark all present</button>${rec?'<button class="btn ghost" data-act="clear-day">Remove class</button>':'<button class="btn ghost" data-act="no-class">No class</button>'}</div></div>
+    <div class="row"><button class="btn" data-act="all-present">Mark all present</button>${!rec&&scheduled?'<button class="btn" data-act="all-absent">Mark all absent</button>':''}${rec?'<button class="btn ghost" data-act="clear-day">Remove class</button>':'<button class="btn ghost" data-act="no-class">No class</button>'}</div></div>
     <div class="tiles">${list.map(s=>{const on=present.has(s.id),mk=mkOf(key,s.id);
       return `<div class="tile${on?' on':''}" role="button" tabindex="0" data-act="toggle" data-id="${esc(s.id)}" aria-pressed="${on}"><button class="tmenu" data-act="tile-menu" data-id="${esc(s.id)}" aria-label="More options for ${esc(s.name)}">⋯</button><span class="av">${esc(initials(s.name))}</span><span class="nm">${esc(s.name)}</span><span class="st">${mk?`✓ Make-up · ${dayMonth(mk.on)}`:on?'✓ Present':''}</span></div>`}).join('')}</div>`;
   return h;
@@ -845,6 +845,8 @@ const ACT={
   },
   'makeup-remove':id=>{const k=ui.date+'|'+ui.batch;if(state.makeup[k])delete state.makeup[k][id];dlg.close();save();render();toast('Make-up removed — still marked present')},
   'all-present':()=>{const b=batchById(ui.batch);if(!state.attendance[ui.date+'|'+ui.batch]&&!b.days.includes(parse(ui.date).getDay())&&!guardExtraClass(b))return;delete state.off[ui.date+'|'+ui.batch];state.attendance[ui.date+'|'+ui.batch]=rosterOn(ui.batch,ui.date).map(s=>s.id);save();render()},
+  // nobody came on a regular class day: an empty list is a held class with everyone absent
+  'all-absent':()=>{const k=ui.date+'|'+ui.batch;if(state.attendance[k]||!batchById(ui.batch).days.includes(parse(ui.date).getDay()))return;delete state.off[k];state.attendance[k]=[];save();render();toast('Everyone marked absent')},
   'clear-day':()=>{if(!confirm('Remove this class?\n\nEveryone goes back to "not marked" for this day.'))return;delete state.attendance[ui.date+'|'+ui.batch];delete state.makeup[ui.date+'|'+ui.batch];save();render();toast('Class removed')},
   'no-class':()=>{
     const wd=parse(ui.date).getDay(), others=state.batches.filter(b=>b.id!==ui.batch&&b.days.includes(wd)&&!state.attendance[ui.date+'|'+b.id]);
